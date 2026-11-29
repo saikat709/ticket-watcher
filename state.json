@@ -1,7 +1,7 @@
 {
   "sources": {
     "django": {
-      "last_seen_id": 37545
+      "last_seen_id": 37547
     }
   },
   "tracked": {
@@ -3821,6 +3821,56 @@
           "Needs documentation": "0",
           "UI/UX": "0",
           "Description": "In `django/db/migrations/autodetector.py`, `MigrationAutodetector.create_altered_indexes()` iterates over every model in `sorted(self.kept_model_keys)` and, inside that loop, calls `self._get_altered_foo_together_operations(operations.AlterIndexTogether.option_name)`:\r\n\r\n{{{\r\n#!python\r\nfor app_label, model_name in sorted(self.kept_model_keys):\r\n    ...\r\n    for (\r\n        old_value,\r\n        new_value,\r\n        index_together_app_label,\r\n        index_together_model_name,\r\n        dependencies,\r\n    ) in self._get_altered_foo_together_operations(\r\n        operations.AlterIndexTogether.option_name\r\n    ):\r\n        if (\r\n            app_label != index_together_app_label\r\n            or model_name != index_together_model_name\r\n        ):\r\n            continue\r\n        ...\r\n}}}\r\n\r\n`_get_altered_foo_together_operations()` itself sorts and iterates over all of `self.kept_model_keys`, making `create_altered_indexes()` O(models^2). This runs on every `makemigrations` invocation and on every `migrate` invocation (which runs the autodetector to check for unmigrated model changes).\r\n\r\nNothing read by `_get_altered_foo_together_operations()` (`from_state`, `to_state`, `kept_model_keys`, `renamed_models`, `renamed_fields`) is modified during the loop.\r\n\r\n=== Impact ===\r\n\r\n* Synthetic benchmark (autodetecting changes between two 1,000-model states): **0.70s** on `main` vs **0.28s** after hoisting the call out of the loop.\r\n\r\n\r\n=== Proposed fix ===\r\n\r\nCall `self._get_altered_foo_together_operations(operations.AlterIndexTogether.option_name)` once before the `for app_label, model_name in sorted(self.kept_model_keys):` loop, grouping the results by `(app_label, model_name)`. This preserves detection of historical `index_together` \u2192 `Meta.indexes` renames while reducing the loop from O(N^2) to O(N).\r\n\r\nI have a patch with regression tests ready and will open a PR referencing this ticket."
+        }
+      }
+    },
+    "django:37547": {
+      "source": "django",
+      "ticket_id": 37547,
+      "watcher_issue_number": 211,
+      "status": "new",
+      "notification_comment_created": true,
+      "last_checked": "2026-11-29T03:22:33.592952+00:00",
+      "last_updated": "2026-11-29T03:22:33.592952+00:00",
+      "ticket_data": {
+        "id": 37547,
+        "source_id": "django",
+        "title": "FileBasedCache loses keys that are read while being overwritten on Windows",
+        "description": "Trac: New ticket \u2014 component \"Core (Cache system)\", type \"Bug\", version \"dev\".\r\n\r\nSummary:\r\n\r\nFileBasedCache loses keys that are read while being overwritten on Windows\r\n\r\nDescription:\r\n\r\nOn Windows, a key of `FileBasedCache` that is read while another thread or process overwrites it can be reported as missing and then be deleted, although it was never deleted or expired.\r\n\r\n`set()` writes a temporary file and calls `file_move_safe(tmp_path, fname, allow_overwrite=True)`. `os.rename()` can't replace an existing file on Windows, so `file_move_safe()` falls back to copying: it opens the destination with `O_TRUNC` and writes the content in chunks. A `get()` that opens the file in that window reads an empty file; `_is_expired()` treats an empty file as expired and deletes it. Readers can also get `PermissionError`, and the writer `FileNotFoundError`, because Windows doesn't allow a file to be replaced or deleted while another handle has it open.\r\n\r\nTo reproduce (Windows only), with `CACHES` set to `FileBasedCache`:\r\n\r\n{{{#!python\r\nimport threading\r\nfrom django.core.cache import cache\r\n\r\ncache.set(\"k\", 0, 3600)\r\nstop = threading.Event()\r\n\r\ndef writer():\r\n    n = 0\r\n    while not stop.is_set():\r\n        n += 1\r\n        cache.set(\"k\", n, 3600)\r\n\r\nt = threading.Thread(target=writer)\r\nt.start()\r\nmisses = errors = 0\r\nfor _ in range(20000):\r\n    try:\r\n        misses += cache.get(\"k\") is None\r\n    except Exception:\r\n        errors += 1\r\nstop.set()\r\nt.join()\r\nprint(misses, errors)\r\n}}}\r\n\r\nOn `main` (c896b3e536, Python 3.13, Windows 10 build 26200) three runs gave between 757 and 3501 misses and between 644 and 1371 `PermissionError`, and the writer thread dies on `FileNotFoundError`. On Linux `os.rename()` replaces the file atomically and the problem doesn't exist.\r\n\r\nWhere I hit it: sessions stored in a file-based cache during development on Windows. With one thread saving the session and another making requests, 11 to 13 out of 20 logins lost their session cookie.\r\n\r\nWhat I measured as fixes, same loop:\r\n\r\n||= approach =||= misses =||= read errors =||= write errors =||\r\n|| `main` || 757\u20133501 || 644\u20131371 || some ||\r\n|| `os.replace()` in `set()` || 0 || up to 1231 || about 40% ||\r\n|| `os.replace()` and retries on both sides || 0 || 0 || the writer starves with 4 readers ||\r\n|| rename with POSIX semantics, files opened as today || 0 || up to 1231 || about 40% ||\r\n|| rename with POSIX semantics, files opened with `FILE_SHARE_DELETE` || 0 || 0 || 0 ||\r\n\r\nOnly the last one works, with 1, 4 and 8 reader threads. It needs two things, both Windows-only and both through `ctypes`, as `django/core/files/locks.py` already does:\r\n\r\n* open cache files through `open(..., opener=...)` with an opener that calls `CreateFileW` with `FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE`;\r\n* replace the file with `SetFileInformationByHandle(FileRenameInfoEx)` and `FILE_RENAME_FLAG_POSIX_SEMANTICS` (Windows 10 1607+), falling back to `file_move_safe()` where that isn't supported.\r\n\r\nNothing changes on other platforms. I have a branch with this and tests (they fail on `main` on Windows), and I can open a PR if the approach is acceptable.\r\n\r\nRelated: #34209 fixed a race in `has_key()`; #20536 made the backend safe for concurrent processes on POSIX. `file_move_safe()` itself is being changed in #37225 and #37444, so the branch doesn't touch it.\r\n",
+        "status": "new",
+        "resolution": "",
+        "created_at": "Nov 28, 2026, 8:51:27 PM",
+        "updated_at": "Nov 28, 2026, 8:51:27 PM",
+        "reporter": "Jonatha Oliveira Costa",
+        "owner": "",
+        "component": "Core (Cache system)",
+        "priority": "Normal",
+        "severity": "Normal",
+        "triage_stage": "Unreviewed",
+        "labels": [
+          "Unreviewed"
+        ],
+        "url": "https://code.djangoproject.com/ticket/37547",
+        "pr_url": null,
+        "pr_status": null,
+        "raw_data": {
+          "id": "37547",
+          "Summary": "FileBasedCache loses keys that are read while being overwritten on Windows",
+          "Type": "Bug",
+          "Status": "new",
+          "Component": "Core (Cache system)",
+          "Severity": "Normal",
+          "Resolution": "",
+          "Created": "Nov 28, 2026, 8:51:27 PM",
+          "Modified": "Nov 28, 2026, 8:51:27 PM",
+          "Reporter": "Jonatha Oliveira Costa",
+          "Owner": "",
+          "Triage Stage": "Unreviewed",
+          "Has patch": "0",
+          "Needs tests": "0",
+          "Needs documentation": "0",
+          "UI/UX": "0",
+          "Description": "Trac: New ticket \u2014 component \"Core (Cache system)\", type \"Bug\", version \"dev\".\r\n\r\nSummary:\r\n\r\nFileBasedCache loses keys that are read while being overwritten on Windows\r\n\r\nDescription:\r\n\r\nOn Windows, a key of `FileBasedCache` that is read while another thread or process overwrites it can be reported as missing and then be deleted, although it was never deleted or expired.\r\n\r\n`set()` writes a temporary file and calls `file_move_safe(tmp_path, fname, allow_overwrite=True)`. `os.rename()` can't replace an existing file on Windows, so `file_move_safe()` falls back to copying: it opens the destination with `O_TRUNC` and writes the content in chunks. A `get()` that opens the file in that window reads an empty file; `_is_expired()` treats an empty file as expired and deletes it. Readers can also get `PermissionError`, and the writer `FileNotFoundError`, because Windows doesn't allow a file to be replaced or deleted while another handle has it open.\r\n\r\nTo reproduce (Windows only), with `CACHES` set to `FileBasedCache`:\r\n\r\n{{{#!python\r\nimport threading\r\nfrom django.core.cache import cache\r\n\r\ncache.set(\"k\", 0, 3600)\r\nstop = threading.Event()\r\n\r\ndef writer():\r\n    n = 0\r\n    while not stop.is_set():\r\n        n += 1\r\n        cache.set(\"k\", n, 3600)\r\n\r\nt = threading.Thread(target=writer)\r\nt.start()\r\nmisses = errors = 0\r\nfor _ in range(20000):\r\n    try:\r\n        misses += cache.get(\"k\") is None\r\n    except Exception:\r\n        errors += 1\r\nstop.set()\r\nt.join()\r\nprint(misses, errors)\r\n}}}\r\n\r\nOn `main` (c896b3e536, Python 3.13, Windows 10 build 26200) three runs gave between 757 and 3501 misses and between 644 and 1371 `PermissionError`, and the writer thread dies on `FileNotFoundError`. On Linux `os.rename()` replaces the file atomically and the problem doesn't exist.\r\n\r\nWhere I hit it: sessions stored in a file-based cache during development on Windows. With one thread saving the session and another making requests, 11 to 13 out of 20 logins lost their session cookie.\r\n\r\nWhat I measured as fixes, same loop:\r\n\r\n||= approach =||= misses =||= read errors =||= write errors =||\r\n|| `main` || 757\u20133501 || 644\u20131371 || some ||\r\n|| `os.replace()` in `set()` || 0 || up to 1231 || about 40% ||\r\n|| `os.replace()` and retries on both sides || 0 || 0 || the writer starves with 4 readers ||\r\n|| rename with POSIX semantics, files opened as today || 0 || up to 1231 || about 40% ||\r\n|| rename with POSIX semantics, files opened with `FILE_SHARE_DELETE` || 0 || 0 || 0 ||\r\n\r\nOnly the last one works, with 1, 4 and 8 reader threads. It needs two things, both Windows-only and both through `ctypes`, as `django/core/files/locks.py` already does:\r\n\r\n* open cache files through `open(..., opener=...)` with an opener that calls `CreateFileW` with `FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE`;\r\n* replace the file with `SetFileInformationByHandle(FileRenameInfoEx)` and `FILE_RENAME_FLAG_POSIX_SEMANTICS` (Windows 10 1607+), falling back to `file_move_safe()` where that isn't supported.\r\n\r\nNothing changes on other platforms. I have a branch with this and tests (they fail on `main` on Windows), and I can open a PR if the approach is acceptable.\r\n\r\nRelated: #34209 fixed a race in `has_key()`; #20536 made the backend safe for concurrent processes on POSIX. `file_move_safe()` itself is being changed in #37225 and #37444, so the branch doesn't touch it.\r\n"
         }
       }
     }
