@@ -1,7 +1,7 @@
 {
   "sources": {
     "django": {
-      "last_seen_id": 37548
+      "last_seen_id": 37550
     }
   },
   "tracked": {
@@ -3921,6 +3921,56 @@
           "Needs documentation": "0",
           "UI/UX": "0",
           "Description": "ExceptionReporter._get_source() splits the source returned by a module loader with str.splitlines(). That also splits on form feeds (\\x0c), \\x1c-\\x1e, \\x85, \\u2028 and \\u2029, but Python only counts \\n, \\r\\n and \\r when numbering source lines. So after any of those characters, the context_line and the surrounding context shown on the technical 500 page are shifted.\r\n\r\nThe file fallback in the same method reads bytes and uses bytes.splitlines(), which only splits on \\n, \\r\\n and \\r, so it doesn't have this problem.\r\n\r\nTo reproduce, put this in a module (the third line is a single form feed character, which PEP 8 allows as a page break) and raise from it with DEBUG=True:\r\n\r\n{{{\r\ndef one():\r\n    pass\r\n^L\r\ndef boom():\r\n    x = 1\r\n    raise ValueError(\"here\")  # line 6\r\n}}}\r\n\r\nThe frame reports lineno 6, but the highlighted context line is \"x = 1\" (line 5). A \\u2028 inside a string literal shifts the lines the same way.\r\n\r\nSplitting the loader source only on \\n, \\r\\n and \\r, like the file fallback does, fixes it.\r\n\r\nRelated: #13958, where splitlines() was introduced for \\r line endings."
+        }
+      }
+    },
+    "django:37550": {
+      "source": "django",
+      "ticket_id": 37550,
+      "watcher_issue_number": 213,
+      "status": "assigned",
+      "notification_comment_created": true,
+      "last_checked": "2026-11-29T20:44:25.997362+00:00",
+      "last_updated": "2026-11-29T20:44:25.997362+00:00",
+      "ticket_data": {
+        "id": 37550,
+        "source_id": "django",
+        "title": "BaseModelFormset.validate_unique does not use custom UniqueConstraint violation_error_message",
+        "description": "Split from #37502. Attaching a PR with tests for reproducing the issue.",
+        "status": "assigned",
+        "resolution": "",
+        "created_at": "Nov 29, 2026, 1:16:13 PM",
+        "updated_at": "Nov 29, 2026, 1:16:13 PM",
+        "reporter": "Clifford Gama",
+        "owner": "Clifford Gama",
+        "component": "Forms",
+        "priority": "Normal",
+        "severity": "Normal",
+        "triage_stage": "Unreviewed",
+        "labels": [
+          "Unreviewed"
+        ],
+        "url": "https://code.djangoproject.com/ticket/37550",
+        "pr_url": null,
+        "pr_status": null,
+        "raw_data": {
+          "id": "37550",
+          "Summary": "BaseModelFormset.validate_unique does not use custom UniqueConstraint violation_error_message",
+          "Type": "Bug",
+          "Status": "assigned",
+          "Component": "Forms",
+          "Severity": "Normal",
+          "Resolution": "",
+          "Created": "Nov 29, 2026, 1:16:13 PM",
+          "Modified": "Nov 29, 2026, 1:16:13 PM",
+          "Reporter": "Clifford Gama",
+          "Owner": "Clifford Gama",
+          "Triage Stage": "Unreviewed",
+          "Has patch": "0",
+          "Needs tests": "0",
+          "Needs documentation": "0",
+          "UI/UX": "0",
+          "Description": "Split from #37502. Attaching a PR with tests for reproducing the issue."
         }
       }
     }
