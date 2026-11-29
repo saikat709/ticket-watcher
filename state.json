@@ -1,7 +1,7 @@
 {
   "sources": {
     "django": {
-      "last_seen_id": 37547
+      "last_seen_id": 37548
     }
   },
   "tracked": {
@@ -3871,6 +3871,56 @@
           "Needs documentation": "0",
           "UI/UX": "0",
           "Description": "Trac: New ticket \u2014 component \"Core (Cache system)\", type \"Bug\", version \"dev\".\r\n\r\nSummary:\r\n\r\nFileBasedCache loses keys that are read while being overwritten on Windows\r\n\r\nDescription:\r\n\r\nOn Windows, a key of `FileBasedCache` that is read while another thread or process overwrites it can be reported as missing and then be deleted, although it was never deleted or expired.\r\n\r\n`set()` writes a temporary file and calls `file_move_safe(tmp_path, fname, allow_overwrite=True)`. `os.rename()` can't replace an existing file on Windows, so `file_move_safe()` falls back to copying: it opens the destination with `O_TRUNC` and writes the content in chunks. A `get()` that opens the file in that window reads an empty file; `_is_expired()` treats an empty file as expired and deletes it. Readers can also get `PermissionError`, and the writer `FileNotFoundError`, because Windows doesn't allow a file to be replaced or deleted while another handle has it open.\r\n\r\nTo reproduce (Windows only), with `CACHES` set to `FileBasedCache`:\r\n\r\n{{{#!python\r\nimport threading\r\nfrom django.core.cache import cache\r\n\r\ncache.set(\"k\", 0, 3600)\r\nstop = threading.Event()\r\n\r\ndef writer():\r\n    n = 0\r\n    while not stop.is_set():\r\n        n += 1\r\n        cache.set(\"k\", n, 3600)\r\n\r\nt = threading.Thread(target=writer)\r\nt.start()\r\nmisses = errors = 0\r\nfor _ in range(20000):\r\n    try:\r\n        misses += cache.get(\"k\") is None\r\n    except Exception:\r\n        errors += 1\r\nstop.set()\r\nt.join()\r\nprint(misses, errors)\r\n}}}\r\n\r\nOn `main` (c896b3e536, Python 3.13, Windows 10 build 26200) three runs gave between 757 and 3501 misses and between 644 and 1371 `PermissionError`, and the writer thread dies on `FileNotFoundError`. On Linux `os.rename()` replaces the file atomically and the problem doesn't exist.\r\n\r\nWhere I hit it: sessions stored in a file-based cache during development on Windows. With one thread saving the session and another making requests, 11 to 13 out of 20 logins lost their session cookie.\r\n\r\nWhat I measured as fixes, same loop:\r\n\r\n||= approach =||= misses =||= read errors =||= write errors =||\r\n|| `main` || 757\u20133501 || 644\u20131371 || some ||\r\n|| `os.replace()` in `set()` || 0 || up to 1231 || about 40% ||\r\n|| `os.replace()` and retries on both sides || 0 || 0 || the writer starves with 4 readers ||\r\n|| rename with POSIX semantics, files opened as today || 0 || up to 1231 || about 40% ||\r\n|| rename with POSIX semantics, files opened with `FILE_SHARE_DELETE` || 0 || 0 || 0 ||\r\n\r\nOnly the last one works, with 1, 4 and 8 reader threads. It needs two things, both Windows-only and both through `ctypes`, as `django/core/files/locks.py` already does:\r\n\r\n* open cache files through `open(..., opener=...)` with an opener that calls `CreateFileW` with `FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE`;\r\n* replace the file with `SetFileInformationByHandle(FileRenameInfoEx)` and `FILE_RENAME_FLAG_POSIX_SEMANTICS` (Windows 10 1607+), falling back to `file_move_safe()` where that isn't supported.\r\n\r\nNothing changes on other platforms. I have a branch with this and tests (they fail on `main` on Windows), and I can open a PR if the approach is acceptable.\r\n\r\nRelated: #34209 fixed a race in `has_key()`; #20536 made the backend safe for concurrent processes on POSIX. `file_move_safe()` itself is being changed in #37225 and #37444, so the branch doesn't touch it.\r\n"
+        }
+      }
+    },
+    "django:37548": {
+      "source": "django",
+      "ticket_id": 37548,
+      "watcher_issue_number": 212,
+      "status": "new",
+      "notification_comment_created": true,
+      "last_checked": "2026-11-29T12:16:26.363874+00:00",
+      "last_updated": "2026-11-29T12:16:26.363874+00:00",
+      "ticket_data": {
+        "id": 37548,
+        "source_id": "django",
+        "title": "Technical 500 page shows wrong source lines when a module contains form feeds or Unicode line separators",
+        "description": "ExceptionReporter._get_source() splits the source returned by a module loader with str.splitlines(). That also splits on form feeds (\\x0c), \\x1c-\\x1e, \\x85, \\u2028 and \\u2029, but Python only counts \\n, \\r\\n and \\r when numbering source lines. So after any of those characters, the context_line and the surrounding context shown on the technical 500 page are shifted.\r\n\r\nThe file fallback in the same method reads bytes and uses bytes.splitlines(), which only splits on \\n, \\r\\n and \\r, so it doesn't have this problem.\r\n\r\nTo reproduce, put this in a module (the third line is a single form feed character, which PEP 8 allows as a page break) and raise from it with DEBUG=True:\r\n\r\n{{{\r\ndef one():\r\n    pass\r\n^L\r\ndef boom():\r\n    x = 1\r\n    raise ValueError(\"here\")  # line 6\r\n}}}\r\n\r\nThe frame reports lineno 6, but the highlighted context line is \"x = 1\" (line 5). A \\u2028 inside a string literal shifts the lines the same way.\r\n\r\nSplitting the loader source only on \\n, \\r\\n and \\r, like the file fallback does, fixes it.\r\n\r\nRelated: #13958, where splitlines() was introduced for \\r line endings.",
+        "status": "new",
+        "resolution": "",
+        "created_at": "Nov 28, 2026, 10:08:02 PM",
+        "updated_at": "Nov 28, 2026, 10:08:18 PM",
+        "reporter": "Maddipatla Chatan",
+        "owner": "",
+        "component": "Error reporting",
+        "priority": "Normal",
+        "severity": "Normal",
+        "triage_stage": "Unreviewed",
+        "labels": [
+          "Unreviewed"
+        ],
+        "url": "https://code.djangoproject.com/ticket/37548",
+        "pr_url": null,
+        "pr_status": null,
+        "raw_data": {
+          "id": "37548",
+          "Summary": "Technical 500 page shows wrong source lines when a module contains form feeds or Unicode line separators",
+          "Type": "Bug",
+          "Status": "new",
+          "Component": "Error reporting",
+          "Severity": "Normal",
+          "Resolution": "",
+          "Created": "Nov 28, 2026, 10:08:02 PM",
+          "Modified": "Nov 28, 2026, 10:08:18 PM",
+          "Reporter": "Maddipatla Chatan",
+          "Owner": "",
+          "Triage Stage": "Unreviewed",
+          "Has patch": "0",
+          "Needs tests": "0",
+          "Needs documentation": "0",
+          "UI/UX": "0",
+          "Description": "ExceptionReporter._get_source() splits the source returned by a module loader with str.splitlines(). That also splits on form feeds (\\x0c), \\x1c-\\x1e, \\x85, \\u2028 and \\u2029, but Python only counts \\n, \\r\\n and \\r when numbering source lines. So after any of those characters, the context_line and the surrounding context shown on the technical 500 page are shifted.\r\n\r\nThe file fallback in the same method reads bytes and uses bytes.splitlines(), which only splits on \\n, \\r\\n and \\r, so it doesn't have this problem.\r\n\r\nTo reproduce, put this in a module (the third line is a single form feed character, which PEP 8 allows as a page break) and raise from it with DEBUG=True:\r\n\r\n{{{\r\ndef one():\r\n    pass\r\n^L\r\ndef boom():\r\n    x = 1\r\n    raise ValueError(\"here\")  # line 6\r\n}}}\r\n\r\nThe frame reports lineno 6, but the highlighted context line is \"x = 1\" (line 5). A \\u2028 inside a string literal shifts the lines the same way.\r\n\r\nSplitting the loader source only on \\n, \\r\\n and \\r, like the file fallback does, fixes it.\r\n\r\nRelated: #13958, where splitlines() was introduced for \\r line endings."
         }
       }
     }
