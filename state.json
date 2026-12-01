@@ -1,7 +1,7 @@
 {
   "sources": {
     "django": {
-      "last_seen_id": 37554
+      "last_seen_id": 37556
     }
   },
   "tracked": {
@@ -4171,6 +4171,108 @@
           "Needs documentation": "0",
           "UI/UX": "0",
           "Description": "When several removed models have the same fields as an added model, `makemigrations` asks \"Was the model app.X renamed to app.Y?\" for each candidate in turn. The order of these questions is not stable: it depends on `PYTHONHASHSEED`, so the same code can ask about a different model first on every run. If the user answers \"y\", different runs produce different migrations.\r\n\r\nInitial models (migrated):\r\n{{{#!python\r\nclass EmailLog(models.Model):\r\n    recipient = models.CharField(max_length=200)\r\n    body = models.TextField()\r\n    sent_at = models.DateTimeField()\r\n\r\nclass SmsLog(models.Model):\r\n    recipient = models.CharField(max_length=200)\r\n    body = models.TextField()\r\n    sent_at = models.DateTimeField()\r\n\r\nclass PushLog(models.Model):\r\n    recipient = models.CharField(max_length=200)\r\n    body = models.TextField()\r\n    sent_at = models.DateTimeField()\r\n}}}\r\n\r\nReplace them with one model with the same fields:\r\n{{{#!python\r\nclass MessageLog(models.Model):\r\n    recipient = models.CharField(max_length=200)\r\n    body = models.TextField()\r\n    sent_at = models.DateTimeField()\r\n}}}\r\n\r\nRunning `makemigrations --dry-run` with different hash seeds and answering \"y\" to the first question:\r\n{{{\r\nPYTHONHASHSEED  first question about  migration\r\n1               PushLog               Rename model PushLog to MessageLog; Delete model EmailLog; Delete model SmsLog\r\n2               SmsLog                Rename model SmsLog to MessageLog; Delete model EmailLog; Delete model PushLog\r\n5               EmailLog              Rename model EmailLog to MessageLog; Delete model PushLog; Delete model SmsLog\r\n}}}\r\n\r\n`MigrationAutodetector.generate_renamed_models()` iterates over `removed_models`, a `set` of `(app_label, model_name)` tuples, without sorting it, so the order follows string hashing. Most other loops in the autodetector iterate over `sorted(...)`.\r\n\r\nSorting the set makes the questions, and the resulting migration, deterministic:\r\n{{{#!diff\r\n-            for rem_app_label, rem_model_name in removed_models:\r\n+            for rem_app_label, rem_model_name in sorted(removed_models):\r\n}}}\r\n\r\nRegression test for `tests/migrations/test_autodetector.py` (it uses six candidate models, so it fails on the current code for almost every hash seed):\r\n{{{#!python\r\ndef test_rename_model_candidates_are_checked_in_sorted_order(self):\r\n    \"\"\"\r\n    When several removed models match an added model, the rename questions\r\n    are asked in a stable order, not in the order of a set (which depends on\r\n    PYTHONHASHSEED).\r\n    \"\"\"\r\n    asked = []\r\n\r\n    class RecordingQuestioner(MigrationQuestioner):\r\n        def ask_rename_model(self, old_model_state, new_model_state):\r\n            asked.append(old_model_state.name)\r\n            return False\r\n\r\n    def log_model(name):\r\n        return ModelState(\r\n            \"app\",\r\n            name,\r\n            [\r\n                (\"id\", models.AutoField(primary_key=True)),\r\n                (\"recipient\", models.CharField(max_length=200)),\r\n            ],\r\n        )\r\n\r\n    removed = [\"SmsLog\", \"EmailLog\", \"PushLog\", \"FaxLog\", \"ChatLog\", \"MailLog\"]\r\n    self.get_changes(\r\n        [log_model(name) for name in removed],\r\n        [log_model(\"MessageLog\")],\r\n        RecordingQuestioner(),\r\n    )\r\n    self.assertEqual(asked, sorted(removed, key=str.lower))\r\n}}}\r\n\r\nA small project reproducing this is attached; its `ask_seeds.py` runs `makemigrations --dry-run` with eight different seeds and prints the results.\r\nHappy to provide a fix myself.\r\n"
+        }
+      }
+    },
+    "django:37555": {
+      "source": "django",
+      "ticket_id": 37555,
+      "watcher_issue_number": 218,
+      "status": "assigned",
+      "notification_comment_created": true,
+      "last_checked": "2026-12-01T00:49:43.360243+00:00",
+      "last_updated": "2026-12-01T00:49:43.360243+00:00",
+      "ticket_data": {
+        "id": 37555,
+        "source_id": "django",
+        "title": "Non UTF-8 form submissions crash CSRF error handling instead of returning a 400 response",
+        "description": "If a form request includes a valid CSRF token but passes a non UTF-8 charset for `application/x-www-form-urlencoded` content type, it will first attempt to return a BadRequest and return the 400 page, but the `@requires_csrf_token decorator` on the `bad_request` view (https://github.com/django/django/blob/5.2.12/django/views/defaults.py#L102-L103) causes another read of `request.POST` which then throws a 500 error instead. \r\n\r\nThis only happens when the CSRF token is valid and checked, which the existing tests did not catch. \r\n\r\nDjango only reproduction:\r\n\r\n\r\n{{{\r\nimport django\r\nfrom django.conf import settings\r\n\r\nsettings.configure(\r\n    SECRET_KEY=\"repro\",\r\n    DEBUG=False,\r\n    ROOT_URLCONF=__name__,\r\n    ALLOWED_HOSTS=[\"testserver\"],\r\n    MIDDLEWARE=[\"django.middleware.csrf.CsrfViewMiddleware\"],\r\n)\r\ndjango.setup()\r\n\r\nfrom django.http import HttpResponse\r\nfrom django.test import Client\r\nfrom django.urls import path\r\n\r\nurlpatterns = [path(\"\", lambda request: HttpResponse(\"OK\"))]\r\n\r\nclient = Client(enforce_csrf_checks=True, raise_request_exception=False)\r\nclient.cookies[settings.CSRF_COOKIE_NAME] = \"a\" * 32\r\n\r\nresponse = client.post(\r\n    \"/\",\r\n    data=\"a=b\",\r\n    content_type=\"application/x-www-form-urlencoded; charset=ascii\",\r\n)\r\nassert response.status_code == 400\r\n}}}\r\n\r\nThis is a follow-up to https://code.djangoproject.com/ticket/34709 which introduced the change",
+        "status": "assigned",
+        "resolution": "",
+        "created_at": "Nov 30, 2026, 9:16:49 AM",
+        "updated_at": "Nov 30, 2026, 3:28:22 PM",
+        "reporter": "Matt Tuchfarber",
+        "owner": "Matt Tuchfarber",
+        "component": "HTTP handling",
+        "priority": "Normal",
+        "severity": "Normal",
+        "triage_stage": "Accepted",
+        "labels": [
+          "Accepted",
+          "has-patch"
+        ],
+        "url": "https://code.djangoproject.com/ticket/37555",
+        "pr_url": null,
+        "pr_status": null,
+        "raw_data": {
+          "id": "37555",
+          "Summary": "Non UTF-8 form submissions crash CSRF error handling instead of returning a 400 response",
+          "Type": "Bug",
+          "Status": "assigned",
+          "Component": "HTTP handling",
+          "Severity": "Normal",
+          "Resolution": "",
+          "Created": "Nov 30, 2026, 9:16:49 AM",
+          "Modified": "Nov 30, 2026, 3:28:22 PM",
+          "Reporter": "Matt Tuchfarber",
+          "Owner": "Matt Tuchfarber",
+          "Triage Stage": "Accepted",
+          "Has patch": "1",
+          "Needs tests": "0",
+          "Needs documentation": "0",
+          "UI/UX": "0",
+          "Description": "If a form request includes a valid CSRF token but passes a non UTF-8 charset for `application/x-www-form-urlencoded` content type, it will first attempt to return a BadRequest and return the 400 page, but the `@requires_csrf_token decorator` on the `bad_request` view (https://github.com/django/django/blob/5.2.12/django/views/defaults.py#L102-L103) causes another read of `request.POST` which then throws a 500 error instead. \r\n\r\nThis only happens when the CSRF token is valid and checked, which the existing tests did not catch. \r\n\r\nDjango only reproduction:\r\n\r\n\r\n{{{\r\nimport django\r\nfrom django.conf import settings\r\n\r\nsettings.configure(\r\n    SECRET_KEY=\"repro\",\r\n    DEBUG=False,\r\n    ROOT_URLCONF=__name__,\r\n    ALLOWED_HOSTS=[\"testserver\"],\r\n    MIDDLEWARE=[\"django.middleware.csrf.CsrfViewMiddleware\"],\r\n)\r\ndjango.setup()\r\n\r\nfrom django.http import HttpResponse\r\nfrom django.test import Client\r\nfrom django.urls import path\r\n\r\nurlpatterns = [path(\"\", lambda request: HttpResponse(\"OK\"))]\r\n\r\nclient = Client(enforce_csrf_checks=True, raise_request_exception=False)\r\nclient.cookies[settings.CSRF_COOKIE_NAME] = \"a\" * 32\r\n\r\nresponse = client.post(\r\n    \"/\",\r\n    data=\"a=b\",\r\n    content_type=\"application/x-www-form-urlencoded; charset=ascii\",\r\n)\r\nassert response.status_code == 400\r\n}}}\r\n\r\nThis is a follow-up to https://code.djangoproject.com/ticket/34709 which introduced the change"
+        }
+      }
+    },
+    "django:37556": {
+      "source": "django",
+      "ticket_id": 37556,
+      "watcher_issue_number": 219,
+      "status": "assigned",
+      "notification_comment_created": true,
+      "last_checked": "2026-12-01T00:49:44.810208+00:00",
+      "last_updated": "2026-12-01T00:49:44.810208+00:00",
+      "ticket_data": {
+        "id": 37556,
+        "source_id": "django",
+        "title": "Combined querysets with default ordering raise ORA-00907 on Oracle",
+        "description": "On Oracle, combining unsliced querysets for a model with `Meta.ordering`\r\ngenerates a bare `ORDER BY` inside parenthesized components of a compound\r\nquery. Oracle rejects this SQL with:\r\n\r\n{{{\r\noracledb.exceptions.DatabaseError: ORA-00907: missing right parenthesis\r\n}}}\r\n\r\nThis isn't specific to ordering by related fields. For example, the\r\nfollowing test using the existing `Note` model in\r\n`tests/queries/test_qs_combinators.py` fails on Oracle:\r\n\r\n{{{\r\n#!python\r\ndef test_union_default_ordering(self):\r\n    note_b = Note.objects.create(note=\"n2\", misc=\"m2\")\r\n    note_a = Note.objects.create(note=\"n1\", misc=\"m1\")\r\n    qs = Note.objects.all()\r\n    self.assertSequenceEqual(qs.union(qs), [note_a, note_b])\r\n}}}\r\n\r\nThe behavior is the same on `stable/6.0.x` and `main`, so this isn't a\r\nregression in Django 6.1.\r\n\r\nFor unsliced combined queries, the ordering of individual components\r\ndoesn't affect the selected rows; the outer query applies the resulting\r\nordering. Keeping it also creates backend deviations: some databases\r\naccept and ignore it, while Oracle rejects it.\r\n\r\nSimon previously suggested clearing ordering when it isn't meaningful:\r\n\r\n> when ordering in combined queries is not meaningful\r\n> (`not (self.is_sliced or self.distinct_fields or self.select_for_update)`)\r\n> I think we should always elide it\r\n\r\nThe proposed direction is therefore to clear meaningless ordering while\r\npreserving it for sliced queries, `DISTINCT ON`, and `SELECT FOR UPDATE`.\r\nWhen meaningful ordering is preserved but unsupported by the target\r\nbackend, compilation could raise a clear error based on the backend\r\nfeature flags.\r\n\r\nReferences:\r\n\r\n* #36938 and #37097: previous fixes for ordering in combined queries.\r\n* [https://github.com/django/django/pull/21277#issuecomment-4435897084 Simon's proposed approach].\r\n* [https://github.com/django/django/pull/22337 PR #22337]: discussion and a proof of concept with tests, tested on Oracle 26ai and SQLite.\r\n* [https://github.com/django/django/pull/22337#issuecomment-7285484134 Jacob's follow-up supporting investigation of this approach through the regular development process].\r\n* [https://github.com/django/django/pull/22372 PR #22372]: temporarily skips the related test on Oracle.\r\n",
+        "status": "assigned",
+        "resolution": "",
+        "created_at": "Nov 30, 2026, 1:27:37 PM",
+        "updated_at": "Nov 30, 2026, 2:33:35 PM",
+        "reporter": "Dmitri",
+        "owner": "Dmitri",
+        "component": "Database layer (models, ORM)",
+        "priority": "Normal",
+        "severity": "Normal",
+        "triage_stage": "Accepted",
+        "labels": [
+          "Accepted",
+          "has-patch"
+        ],
+        "url": "https://code.djangoproject.com/ticket/37556",
+        "pr_url": "https://github.com/django/django/pull/21277",
+        "pr_status": "merged",
+        "raw_data": {
+          "id": "37556",
+          "Summary": "Combined querysets with default ordering raise ORA-00907 on Oracle",
+          "Type": "Bug",
+          "Status": "assigned",
+          "Component": "Database layer (models, ORM)",
+          "Severity": "Normal",
+          "Resolution": "",
+          "Created": "Nov 30, 2026, 1:27:37 PM",
+          "Modified": "Nov 30, 2026, 2:33:35 PM",
+          "Reporter": "Dmitri",
+          "Owner": "Dmitri",
+          "Triage Stage": "Accepted",
+          "Has patch": "1",
+          "Needs tests": "0",
+          "Needs documentation": "0",
+          "UI/UX": "0",
+          "Description": "On Oracle, combining unsliced querysets for a model with `Meta.ordering`\r\ngenerates a bare `ORDER BY` inside parenthesized components of a compound\r\nquery. Oracle rejects this SQL with:\r\n\r\n{{{\r\noracledb.exceptions.DatabaseError: ORA-00907: missing right parenthesis\r\n}}}\r\n\r\nThis isn't specific to ordering by related fields. For example, the\r\nfollowing test using the existing `Note` model in\r\n`tests/queries/test_qs_combinators.py` fails on Oracle:\r\n\r\n{{{\r\n#!python\r\ndef test_union_default_ordering(self):\r\n    note_b = Note.objects.create(note=\"n2\", misc=\"m2\")\r\n    note_a = Note.objects.create(note=\"n1\", misc=\"m1\")\r\n    qs = Note.objects.all()\r\n    self.assertSequenceEqual(qs.union(qs), [note_a, note_b])\r\n}}}\r\n\r\nThe behavior is the same on `stable/6.0.x` and `main`, so this isn't a\r\nregression in Django 6.1.\r\n\r\nFor unsliced combined queries, the ordering of individual components\r\ndoesn't affect the selected rows; the outer query applies the resulting\r\nordering. Keeping it also creates backend deviations: some databases\r\naccept and ignore it, while Oracle rejects it.\r\n\r\nSimon previously suggested clearing ordering when it isn't meaningful:\r\n\r\n> when ordering in combined queries is not meaningful\r\n> (`not (self.is_sliced or self.distinct_fields or self.select_for_update)`)\r\n> I think we should always elide it\r\n\r\nThe proposed direction is therefore to clear meaningless ordering while\r\npreserving it for sliced queries, `DISTINCT ON`, and `SELECT FOR UPDATE`.\r\nWhen meaningful ordering is preserved but unsupported by the target\r\nbackend, compilation could raise a clear error based on the backend\r\nfeature flags.\r\n\r\nReferences:\r\n\r\n* #36938 and #37097: previous fixes for ordering in combined queries.\r\n* [https://github.com/django/django/pull/21277#issuecomment-4435897084 Simon's proposed approach].\r\n* [https://github.com/django/django/pull/22337 PR #22337]: discussion and a proof of concept with tests, tested on Oracle 26ai and SQLite.\r\n* [https://github.com/django/django/pull/22337#issuecomment-7285484134 Jacob's follow-up supporting investigation of this approach through the regular development process].\r\n* [https://github.com/django/django/pull/22372 PR #22372]: temporarily skips the related test on Oracle.\r\n"
         }
       }
     }
