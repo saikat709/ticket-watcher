@@ -1,7 +1,7 @@
 {
   "sources": {
     "django": {
-      "last_seen_id": 37556
+      "last_seen_id": 37557
     }
   },
   "tracked": {
@@ -4273,6 +4273,57 @@
           "Needs documentation": "0",
           "UI/UX": "0",
           "Description": "On Oracle, combining unsliced querysets for a model with `Meta.ordering`\r\ngenerates a bare `ORDER BY` inside parenthesized components of a compound\r\nquery. Oracle rejects this SQL with:\r\n\r\n{{{\r\noracledb.exceptions.DatabaseError: ORA-00907: missing right parenthesis\r\n}}}\r\n\r\nThis isn't specific to ordering by related fields. For example, the\r\nfollowing test using the existing `Note` model in\r\n`tests/queries/test_qs_combinators.py` fails on Oracle:\r\n\r\n{{{\r\n#!python\r\ndef test_union_default_ordering(self):\r\n    note_b = Note.objects.create(note=\"n2\", misc=\"m2\")\r\n    note_a = Note.objects.create(note=\"n1\", misc=\"m1\")\r\n    qs = Note.objects.all()\r\n    self.assertSequenceEqual(qs.union(qs), [note_a, note_b])\r\n}}}\r\n\r\nThe behavior is the same on `stable/6.0.x` and `main`, so this isn't a\r\nregression in Django 6.1.\r\n\r\nFor unsliced combined queries, the ordering of individual components\r\ndoesn't affect the selected rows; the outer query applies the resulting\r\nordering. Keeping it also creates backend deviations: some databases\r\naccept and ignore it, while Oracle rejects it.\r\n\r\nSimon previously suggested clearing ordering when it isn't meaningful:\r\n\r\n> when ordering in combined queries is not meaningful\r\n> (`not (self.is_sliced or self.distinct_fields or self.select_for_update)`)\r\n> I think we should always elide it\r\n\r\nThe proposed direction is therefore to clear meaningless ordering while\r\npreserving it for sliced queries, `DISTINCT ON`, and `SELECT FOR UPDATE`.\r\nWhen meaningful ordering is preserved but unsupported by the target\r\nbackend, compilation could raise a clear error based on the backend\r\nfeature flags.\r\n\r\nReferences:\r\n\r\n* #36938 and #37097: previous fixes for ordering in combined queries.\r\n* [https://github.com/django/django/pull/21277#issuecomment-4435897084 Simon's proposed approach].\r\n* [https://github.com/django/django/pull/22337 PR #22337]: discussion and a proof of concept with tests, tested on Oracle 26ai and SQLite.\r\n* [https://github.com/django/django/pull/22337#issuecomment-7285484134 Jacob's follow-up supporting investigation of this approach through the regular development process].\r\n* [https://github.com/django/django/pull/22372 PR #22372]: temporarily skips the related test on Oracle.\r\n"
+        }
+      }
+    },
+    "django:37557": {
+      "source": "django",
+      "ticket_id": 37557,
+      "watcher_issue_number": 220,
+      "status": "assigned",
+      "notification_comment_created": true,
+      "last_checked": "2026-12-01T16:48:13.096606+00:00",
+      "last_updated": "2026-12-01T16:48:13.096606+00:00",
+      "ticket_data": {
+        "id": 37557,
+        "source_id": "django",
+        "title": "InMemoryStorage raises ValueError instead of FileExistsError for paths nested below a file",
+        "description": "`InMemoryStorage` raises `FileExistsError` when a path traverses a file node (see `test_file_node_cannot_have_children`), but only when the file is the second-to-last path component:\r\n\r\n{{{#!python\r\ns = InMemoryStorage()\r\ns.save(\"file.txt\", ContentFile(\"x\"))\r\ns.exists(\"file.txt/a\")    # FileExistsError\r\ns.exists(\"file.txt/a/b\")  # ValueError: tuple.index(x): x not in tuple\r\n}}}\r\n\r\n`InMemoryDirNode.resolve()` builds the error path from `os.path.split(path)`, which returns a `(head, tail)` pair rather than the path segments, then calls `.index()` on it. This only works when the offending segment is the last component of the path. `listdir()`, `save()` and `open()` go through the same code path. The same code has been there since `InMemoryStorage` was added in 4.2.\r\n\r\nI have a patch and will open a pull request.\r\n\r\nSeparately, and not addressed by the patch: `FileSystemStorage.exists()` returns `False` for these paths, while `InMemoryStorage.exists()` raises `FileExistsError`. Happy to open a separate ticket if that is worth discussing.",
+        "status": "assigned",
+        "resolution": "",
+        "created_at": "Dec 1, 2026, 5:35:04 AM",
+        "updated_at": "Dec 1, 2026, 5:42:28 AM",
+        "reporter": "Manoj",
+        "owner": "Manoj",
+        "component": "File uploads/storage",
+        "priority": "Normal",
+        "severity": "Normal",
+        "triage_stage": "Unreviewed",
+        "labels": [
+          "Unreviewed",
+          "has-patch"
+        ],
+        "url": "https://code.djangoproject.com/ticket/37557",
+        "pr_url": "https://github.com/django/django/pull/22379",
+        "pr_status": "open",
+        "raw_data": {
+          "id": "37557",
+          "Summary": "InMemoryStorage raises ValueError instead of FileExistsError for paths nested below a file",
+          "Type": "Bug",
+          "Status": "assigned",
+          "Component": "File uploads/storage",
+          "Severity": "Normal",
+          "Resolution": "",
+          "Created": "Dec 1, 2026, 5:35:04 AM",
+          "Modified": "Dec 1, 2026, 5:42:28 AM",
+          "Reporter": "Manoj",
+          "Owner": "Manoj",
+          "Triage Stage": "Unreviewed",
+          "Has patch": "1",
+          "Needs tests": "0",
+          "Needs documentation": "0",
+          "UI/UX": "0",
+          "Description": "`InMemoryStorage` raises `FileExistsError` when a path traverses a file node (see `test_file_node_cannot_have_children`), but only when the file is the second-to-last path component:\r\n\r\n{{{#!python\r\ns = InMemoryStorage()\r\ns.save(\"file.txt\", ContentFile(\"x\"))\r\ns.exists(\"file.txt/a\")    # FileExistsError\r\ns.exists(\"file.txt/a/b\")  # ValueError: tuple.index(x): x not in tuple\r\n}}}\r\n\r\n`InMemoryDirNode.resolve()` builds the error path from `os.path.split(path)`, which returns a `(head, tail)` pair rather than the path segments, then calls `.index()` on it. This only works when the offending segment is the last component of the path. `listdir()`, `save()` and `open()` go through the same code path. The same code has been there since `InMemoryStorage` was added in 4.2.\r\n\r\nI have a patch and will open a pull request.\r\n\r\nSeparately, and not addressed by the patch: `FileSystemStorage.exists()` returns `False` for these paths, while `InMemoryStorage.exists()` raises `FileExistsError`. Happy to open a separate ticket if that is worth discussing."
         }
       }
     }
