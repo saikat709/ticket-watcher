@@ -1,7 +1,7 @@
 {
   "sources": {
     "django": {
-      "last_seen_id": 37557
+      "last_seen_id": 37558
     }
   },
   "tracked": {
@@ -4324,6 +4324,56 @@
           "Needs documentation": "0",
           "UI/UX": "0",
           "Description": "`InMemoryStorage` raises `FileExistsError` when a path traverses a file node (see `test_file_node_cannot_have_children`), but only when the file is the second-to-last path component:\r\n\r\n{{{#!python\r\ns = InMemoryStorage()\r\ns.save(\"file.txt\", ContentFile(\"x\"))\r\ns.exists(\"file.txt/a\")    # FileExistsError\r\ns.exists(\"file.txt/a/b\")  # ValueError: tuple.index(x): x not in tuple\r\n}}}\r\n\r\n`InMemoryDirNode.resolve()` builds the error path from `os.path.split(path)`, which returns a `(head, tail)` pair rather than the path segments, then calls `.index()` on it. This only works when the offending segment is the last component of the path. `listdir()`, `save()` and `open()` go through the same code path. The same code has been there since `InMemoryStorage` was added in 4.2.\r\n\r\nI have a patch and will open a pull request.\r\n\r\nSeparately, and not addressed by the patch: `FileSystemStorage.exists()` returns `False` for these paths, while `InMemoryStorage.exists()` raises `FileExistsError`. Happy to open a separate ticket if that is worth discussing."
+        }
+      }
+    },
+    "django:37558": {
+      "source": "django",
+      "ticket_id": 37558,
+      "watcher_issue_number": 221,
+      "status": "assigned",
+      "notification_comment_created": true,
+      "last_checked": "2026-12-02T14:13:35.006715+00:00",
+      "last_updated": "2026-12-02T14:13:35.006715+00:00",
+      "ticket_data": {
+        "id": 37558,
+        "source_id": "django",
+        "title": "Annotation yielding sets are not filterable on PostgreSQL",
+        "description": "Annotating a queryset with an expression marked as  [https://docs.djangoproject.com/en/6.1/ref/models/expressions/#django.db.models.Expression.set_returning `set_returning = True` ] and then using the annotation in a `.filter` causes the compiler to build an invalid query on PostgreSQL because the expression is put in the `WHERE` clause instead of building a subquery.\r\n\r\nHere is a sample code to reproduce the issue:\r\n\r\n{{{#!python\r\n# models.py\r\nfrom django.db import models\r\n\r\n\r\nclass JsonModel(models.Model):\r\n    data = models.JSONField(null=True)\r\n\r\n\r\n# tests.py\r\nfrom django.db import models\r\nfrom django.test import TestCase\r\n\r\nfrom .models import JsonModel\r\n\r\n\r\nclass JSONBPathQuery(models.Func):\r\n    function = \"jsonb_path_query\"\r\n    arity = 1\r\n    output_field = models.JSONField()\r\n    set_returning = True\r\n\r\n\r\nclass SetReturningFilterTests(TestCase):\r\n\r\n    def test_filter_on_set_returning_annotation(self):\r\n\r\n        test_model = JsonModel.objects.create(\r\n            data={\"key\": [{\"id\": 1, \"name\": \"test1\"}, {\"id\": 2, \"name\": \"test2\"}]}, id=1\r\n        )\r\n        qs = JsonModel.objects.annotate(\r\n            table_element=JSONBPathQuery(\"data\", Value(\"$.key[*]\"))\r\n        ).filter(table_element={\"id\": 1, \"name\": \"test1\"})\r\n\r\n        # django.db.utils.NotSupportedError: set-returning functions are not allowed in WHERE\r\n        self.assertSequenceEqual(\r\n            qs.values_list(\"table_element\", flat=True),\r\n            [{\"id\": 1, \"name\": \"test1\"}],\r\n        )\r\n}}}\r\n\r\nCurrently annotating an expression with `set_returning = True` and then using it in a filter generates the following SQL:\r\n\r\n{{{#!sql\r\nSELECT jsonb_path_query(\"annotations_jsonmodel\".\"data\", %s) AS \"table_element\"\r\nFROM \"annotations_jsonmodel\"\r\nWHERE jsonb_path_query(\"annotations_jsonmodel\".\"data\", %s) = %s\r\n}}}\r\n\r\nWhile the expected SQL is:\r\n\r\n{{{#!sql\r\nSELECT \"qualify\".\"table_element\" FROM (\r\n  SELECT jsonb_path_query(\"annotations_jsonmodel\".\"data\", %s) AS \"table_element\"\r\n  FROM \"annotations_jsonmodel\"\r\n) \"qualify\" WHERE \"table_element\" = %s\r\n}}}\r\n\r\n\r\nNOTE: this behaviour can be achieved by using `contains_over_clause = True`, this feels strange to me: because it has a different semanthic meaning and I did not expect it to work like this since it should work with `Window`.\r\n",
+        "status": "assigned",
+        "resolution": "",
+        "created_at": "Dec 1, 2026, 11:03:09 AM",
+        "updated_at": "Dec 1, 2026, 1:00:17 PM",
+        "reporter": "David",
+        "owner": "Pravin",
+        "component": "Database layer (models, ORM)",
+        "priority": "Normal",
+        "severity": "Normal",
+        "triage_stage": "Someday/Maybe",
+        "labels": [
+          "Someday/Maybe"
+        ],
+        "url": "https://code.djangoproject.com/ticket/37558",
+        "pr_url": "https://github.com/p-r-a-v-i-n/django/pull/1",
+        "pr_status": "open",
+        "raw_data": {
+          "id": "37558",
+          "Summary": "Annotation yielding sets are not filterable on PostgreSQL",
+          "Type": "New feature",
+          "Status": "assigned",
+          "Component": "Database layer (models, ORM)",
+          "Severity": "Normal",
+          "Resolution": "",
+          "Created": "Dec 1, 2026, 11:03:09 AM",
+          "Modified": "Dec 1, 2026, 1:00:17 PM",
+          "Reporter": "David",
+          "Owner": "Pravin",
+          "Triage Stage": "Someday/Maybe",
+          "Has patch": "0",
+          "Needs tests": "0",
+          "Needs documentation": "0",
+          "UI/UX": "0",
+          "Description": "Annotating a queryset with an expression marked as  [https://docs.djangoproject.com/en/6.1/ref/models/expressions/#django.db.models.Expression.set_returning `set_returning = True` ] and then using the annotation in a `.filter` causes the compiler to build an invalid query on PostgreSQL because the expression is put in the `WHERE` clause instead of building a subquery.\r\n\r\nHere is a sample code to reproduce the issue:\r\n\r\n{{{#!python\r\n# models.py\r\nfrom django.db import models\r\n\r\n\r\nclass JsonModel(models.Model):\r\n    data = models.JSONField(null=True)\r\n\r\n\r\n# tests.py\r\nfrom django.db import models\r\nfrom django.test import TestCase\r\n\r\nfrom .models import JsonModel\r\n\r\n\r\nclass JSONBPathQuery(models.Func):\r\n    function = \"jsonb_path_query\"\r\n    arity = 1\r\n    output_field = models.JSONField()\r\n    set_returning = True\r\n\r\n\r\nclass SetReturningFilterTests(TestCase):\r\n\r\n    def test_filter_on_set_returning_annotation(self):\r\n\r\n        test_model = JsonModel.objects.create(\r\n            data={\"key\": [{\"id\": 1, \"name\": \"test1\"}, {\"id\": 2, \"name\": \"test2\"}]}, id=1\r\n        )\r\n        qs = JsonModel.objects.annotate(\r\n            table_element=JSONBPathQuery(\"data\", Value(\"$.key[*]\"))\r\n        ).filter(table_element={\"id\": 1, \"name\": \"test1\"})\r\n\r\n        # django.db.utils.NotSupportedError: set-returning functions are not allowed in WHERE\r\n        self.assertSequenceEqual(\r\n            qs.values_list(\"table_element\", flat=True),\r\n            [{\"id\": 1, \"name\": \"test1\"}],\r\n        )\r\n}}}\r\n\r\nCurrently annotating an expression with `set_returning = True` and then using it in a filter generates the following SQL:\r\n\r\n{{{#!sql\r\nSELECT jsonb_path_query(\"annotations_jsonmodel\".\"data\", %s) AS \"table_element\"\r\nFROM \"annotations_jsonmodel\"\r\nWHERE jsonb_path_query(\"annotations_jsonmodel\".\"data\", %s) = %s\r\n}}}\r\n\r\nWhile the expected SQL is:\r\n\r\n{{{#!sql\r\nSELECT \"qualify\".\"table_element\" FROM (\r\n  SELECT jsonb_path_query(\"annotations_jsonmodel\".\"data\", %s) AS \"table_element\"\r\n  FROM \"annotations_jsonmodel\"\r\n) \"qualify\" WHERE \"table_element\" = %s\r\n}}}\r\n\r\n\r\nNOTE: this behaviour can be achieved by using `contains_over_clause = True`, this feels strange to me: because it has a different semanthic meaning and I did not expect it to work like this since it should work with `Window`.\r\n"
         }
       }
     }
