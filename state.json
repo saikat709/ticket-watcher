@@ -1,7 +1,7 @@
 {
   "sources": {
     "django": {
-      "last_seen_id": 37558
+      "last_seen_id": 37565
     }
   },
   "tracked": {
@@ -4374,6 +4374,206 @@
           "Needs documentation": "0",
           "UI/UX": "0",
           "Description": "Annotating a queryset with an expression marked as  [https://docs.djangoproject.com/en/6.1/ref/models/expressions/#django.db.models.Expression.set_returning `set_returning = True` ] and then using the annotation in a `.filter` causes the compiler to build an invalid query on PostgreSQL because the expression is put in the `WHERE` clause instead of building a subquery.\r\n\r\nHere is a sample code to reproduce the issue:\r\n\r\n{{{#!python\r\n# models.py\r\nfrom django.db import models\r\n\r\n\r\nclass JsonModel(models.Model):\r\n    data = models.JSONField(null=True)\r\n\r\n\r\n# tests.py\r\nfrom django.db import models\r\nfrom django.test import TestCase\r\n\r\nfrom .models import JsonModel\r\n\r\n\r\nclass JSONBPathQuery(models.Func):\r\n    function = \"jsonb_path_query\"\r\n    arity = 1\r\n    output_field = models.JSONField()\r\n    set_returning = True\r\n\r\n\r\nclass SetReturningFilterTests(TestCase):\r\n\r\n    def test_filter_on_set_returning_annotation(self):\r\n\r\n        test_model = JsonModel.objects.create(\r\n            data={\"key\": [{\"id\": 1, \"name\": \"test1\"}, {\"id\": 2, \"name\": \"test2\"}]}, id=1\r\n        )\r\n        qs = JsonModel.objects.annotate(\r\n            table_element=JSONBPathQuery(\"data\", Value(\"$.key[*]\"))\r\n        ).filter(table_element={\"id\": 1, \"name\": \"test1\"})\r\n\r\n        # django.db.utils.NotSupportedError: set-returning functions are not allowed in WHERE\r\n        self.assertSequenceEqual(\r\n            qs.values_list(\"table_element\", flat=True),\r\n            [{\"id\": 1, \"name\": \"test1\"}],\r\n        )\r\n}}}\r\n\r\nCurrently annotating an expression with `set_returning = True` and then using it in a filter generates the following SQL:\r\n\r\n{{{#!sql\r\nSELECT jsonb_path_query(\"annotations_jsonmodel\".\"data\", %s) AS \"table_element\"\r\nFROM \"annotations_jsonmodel\"\r\nWHERE jsonb_path_query(\"annotations_jsonmodel\".\"data\", %s) = %s\r\n}}}\r\n\r\nWhile the expected SQL is:\r\n\r\n{{{#!sql\r\nSELECT \"qualify\".\"table_element\" FROM (\r\n  SELECT jsonb_path_query(\"annotations_jsonmodel\".\"data\", %s) AS \"table_element\"\r\n  FROM \"annotations_jsonmodel\"\r\n) \"qualify\" WHERE \"table_element\" = %s\r\n}}}\r\n\r\n\r\nNOTE: this behaviour can be achieved by using `contains_over_clause = True`, this feels strange to me: because it has a different semanthic meaning and I did not expect it to work like this since it should work with `Window`.\r\n"
+        }
+      }
+    },
+    "django:37562": {
+      "source": "django",
+      "ticket_id": 37562,
+      "watcher_issue_number": 222,
+      "status": "new",
+      "notification_comment_created": true,
+      "last_checked": "2026-12-03T16:43:16.150632+00:00",
+      "last_updated": "2026-12-03T16:43:16.150632+00:00",
+      "ticket_data": {
+        "id": 37562,
+        "source_id": "django",
+        "title": "Admin changelist search crashes (500) on \"NaN\" and out-of-range datetime terms for `__exact` search_fields",
+        "description": "Since #36865 (4cecf3039586ea738afafb9a28c946bff42c37c1, new in Django 6.1), `ModelAdmin.get_search_results()` validates each search term for a non-text `<field>__exact` entry in `search_fields` with `formfield().to_python()`, then passes the converted value to the ORM. #37263 fixed this for fields with `choices` and for `BooleanField`. Some values still pass `to_python()` but are rejected later by the model field or by the database backend. The changelist then returns a 500:\r\n\r\n 1. `DecimalField`: `forms.DecimalField.to_python()` accepts `NaN`, `Infinity`, `-inf` and `sNaN` (only `forms.DecimalField.validate()` rejects non-finite values). `models.DecimalField.get_prep_value()` then raises `ValidationError` inside `queryset.filter()`. This happens before any SQL runs, so it doesn't depend on the database backend. Each term is OR'd across all `search_fields`, so `q=nan` crashes even when a row's `CharField` contains \"nan\". A multi-word search such as `widget nan` crashes too.\r\n 2. `DateTimeField` with `USE_TZ = True`: a term that overflows when the backend converts it to UTC raises `OverflowError: date value out of range` from `timezone.make_naive()` in `adapt_datetimefield_value()`, when the query is compiled. Examples: `q=0001-01-01` with a current time zone ahead of UTC (e.g. Europe/Paris), and `q=9999-12-31T23:59` with one behind UTC (e.g. America/New_York). I reproduced this on SQLite only. Backends that keep aware datetimes, such as PostgreSQL, may not be affected.\r\n 3. `DateTimeField` with `USE_TZ = False`: a term with a UTC offset, e.g. `q=2020-01-01T00:00+05:00`, raises `ValueError: SQLite backend does not support timezone-aware datetimes when USE_TZ is False.` (SQLite only tested.)\r\n\r\nThe docs say that for non-text fields with an explicit lookup, \"search terms that are invalid for that field type are skipped\".\r\n\r\nTo reproduce:\r\n\r\n{{{#!python\r\n# models.py\r\nclass Item(models.Model):\r\n    title = models.CharField(max_length=40)\r\n    cost = models.DecimalField(max_digits=10, decimal_places=2)\r\n\r\n# admin.py\r\n@admin.register(Item)\r\nclass ItemAdmin(admin.ModelAdmin):\r\n    search_fields = [\"title\", \"cost__exact\"]\r\n}}}\r\n\r\nLog in as any staff user with the view permission for `Item` and open `/admin/<app>/item/?q=NaN`:\r\n\r\n{{{\r\n  File \"django/contrib/admin/options.py\", line 1408, in get_search_results\r\n    queryset = queryset.filter(models.Q.create(term_queries))\r\n  ...\r\n  File \"django/db/models/lookups.py\", line 94, in get_prep_lookup\r\n    return self.lhs.output_field.get_prep_value(self.rhs)\r\n  File \"django/db/models/fields/__init__.py\", line 1924, in get_prep_value\r\n    return self.to_python(value)\r\n  File \"django/db/models/fields/__init__.py\", line 1909, in to_python\r\n    raise exceptions.ValidationError(\r\ndjango.core.exceptions.ValidationError: ['\u201cNaN\u201d value must be a decimal number.']\r\n}}}\r\n\r\nResults (SQLite, all three cases):\r\n * 5.2.20, 6.0.11: 200\r\n * b25bc24418 (parent of 4cecf30): 200\r\n * 4cecf3039586: 500\r\n * 6.1, 6.1.3, 6.1.4, main (5b0c26e7f6): 500\r\n\r\n#37263 fixed the same regression for other field types, but its thread and PR don't mention decimals or datetimes. In the review of [https://github.com/django/django/pull/21754 PR 21754], the stated aim was to \"exclude term values that will crash the query\". #34191 (closed as a duplicate of #26001) was an older crash for terms that can't be parsed as a decimal at all.\r\n\r\nI have a patch that also prepares each converted term for the database, with the same calls the `exact` lookup makes (`field.get_db_prep_value(field.get_prep_value(value), connection, prepared=True)`, non-relational fields only). It skips the lookup when that raises `ValidationError`, `ValueError` or `OverflowError`. A narrower alternative that fixes only case 1 is to also call `formfield.validate(value)` for `forms.DecimalField`. `validate()` only checks required-ness and finiteness, not validators such as `max_digits`, so it doesn't reject terms that `clean()` would.\r\n\r\nRelated, but not fixed by that patch: a `DurationField` `__exact` entry with `q=P999999999D` also gives a 500 on SQLite since 6.1. The error is `OverflowError: Python int too large to convert to SQLite INTEGER`, raised by the sqlite3 driver at execution. Django prepares that value without error, so preparing the term can't detect it. I'm happy to handle it here or in a separate ticket.\r\n\r\nThis issue was found with the help of an AI assistant (Claude). I reviewed the analysis and re-ran the reproduction myself before filing.",
+        "status": "new",
+        "resolution": "",
+        "created_at": "Dec 3, 2026, 3:04:38 AM",
+        "updated_at": "Dec 3, 2026, 3:04:38 AM",
+        "reporter": "Kingsley",
+        "owner": "",
+        "component": "contrib.admin",
+        "priority": "Normal",
+        "severity": "Normal",
+        "triage_stage": "Unreviewed",
+        "labels": [
+          "Unreviewed"
+        ],
+        "url": "https://code.djangoproject.com/ticket/37562",
+        "pr_url": "https://github.com/django/django/pull/21754",
+        "pr_status": "merged",
+        "raw_data": {
+          "id": "37562",
+          "Summary": "Admin changelist search crashes (500) on \"NaN\" and out-of-range datetime terms for `__exact` search_fields",
+          "Type": "Bug",
+          "Status": "new",
+          "Component": "contrib.admin",
+          "Severity": "Normal",
+          "Resolution": "",
+          "Created": "Dec 3, 2026, 3:04:38 AM",
+          "Modified": "Dec 3, 2026, 3:04:38 AM",
+          "Reporter": "Kingsley",
+          "Owner": "",
+          "Triage Stage": "Unreviewed",
+          "Has patch": "0",
+          "Needs tests": "0",
+          "Needs documentation": "0",
+          "UI/UX": "0",
+          "Description": "Since #36865 (4cecf3039586ea738afafb9a28c946bff42c37c1, new in Django 6.1), `ModelAdmin.get_search_results()` validates each search term for a non-text `<field>__exact` entry in `search_fields` with `formfield().to_python()`, then passes the converted value to the ORM. #37263 fixed this for fields with `choices` and for `BooleanField`. Some values still pass `to_python()` but are rejected later by the model field or by the database backend. The changelist then returns a 500:\r\n\r\n 1. `DecimalField`: `forms.DecimalField.to_python()` accepts `NaN`, `Infinity`, `-inf` and `sNaN` (only `forms.DecimalField.validate()` rejects non-finite values). `models.DecimalField.get_prep_value()` then raises `ValidationError` inside `queryset.filter()`. This happens before any SQL runs, so it doesn't depend on the database backend. Each term is OR'd across all `search_fields`, so `q=nan` crashes even when a row's `CharField` contains \"nan\". A multi-word search such as `widget nan` crashes too.\r\n 2. `DateTimeField` with `USE_TZ = True`: a term that overflows when the backend converts it to UTC raises `OverflowError: date value out of range` from `timezone.make_naive()` in `adapt_datetimefield_value()`, when the query is compiled. Examples: `q=0001-01-01` with a current time zone ahead of UTC (e.g. Europe/Paris), and `q=9999-12-31T23:59` with one behind UTC (e.g. America/New_York). I reproduced this on SQLite only. Backends that keep aware datetimes, such as PostgreSQL, may not be affected.\r\n 3. `DateTimeField` with `USE_TZ = False`: a term with a UTC offset, e.g. `q=2020-01-01T00:00+05:00`, raises `ValueError: SQLite backend does not support timezone-aware datetimes when USE_TZ is False.` (SQLite only tested.)\r\n\r\nThe docs say that for non-text fields with an explicit lookup, \"search terms that are invalid for that field type are skipped\".\r\n\r\nTo reproduce:\r\n\r\n{{{#!python\r\n# models.py\r\nclass Item(models.Model):\r\n    title = models.CharField(max_length=40)\r\n    cost = models.DecimalField(max_digits=10, decimal_places=2)\r\n\r\n# admin.py\r\n@admin.register(Item)\r\nclass ItemAdmin(admin.ModelAdmin):\r\n    search_fields = [\"title\", \"cost__exact\"]\r\n}}}\r\n\r\nLog in as any staff user with the view permission for `Item` and open `/admin/<app>/item/?q=NaN`:\r\n\r\n{{{\r\n  File \"django/contrib/admin/options.py\", line 1408, in get_search_results\r\n    queryset = queryset.filter(models.Q.create(term_queries))\r\n  ...\r\n  File \"django/db/models/lookups.py\", line 94, in get_prep_lookup\r\n    return self.lhs.output_field.get_prep_value(self.rhs)\r\n  File \"django/db/models/fields/__init__.py\", line 1924, in get_prep_value\r\n    return self.to_python(value)\r\n  File \"django/db/models/fields/__init__.py\", line 1909, in to_python\r\n    raise exceptions.ValidationError(\r\ndjango.core.exceptions.ValidationError: ['\u201cNaN\u201d value must be a decimal number.']\r\n}}}\r\n\r\nResults (SQLite, all three cases):\r\n * 5.2.20, 6.0.11: 200\r\n * b25bc24418 (parent of 4cecf30): 200\r\n * 4cecf3039586: 500\r\n * 6.1, 6.1.3, 6.1.4, main (5b0c26e7f6): 500\r\n\r\n#37263 fixed the same regression for other field types, but its thread and PR don't mention decimals or datetimes. In the review of [https://github.com/django/django/pull/21754 PR 21754], the stated aim was to \"exclude term values that will crash the query\". #34191 (closed as a duplicate of #26001) was an older crash for terms that can't be parsed as a decimal at all.\r\n\r\nI have a patch that also prepares each converted term for the database, with the same calls the `exact` lookup makes (`field.get_db_prep_value(field.get_prep_value(value), connection, prepared=True)`, non-relational fields only). It skips the lookup when that raises `ValidationError`, `ValueError` or `OverflowError`. A narrower alternative that fixes only case 1 is to also call `formfield.validate(value)` for `forms.DecimalField`. `validate()` only checks required-ness and finiteness, not validators such as `max_digits`, so it doesn't reject terms that `clean()` would.\r\n\r\nRelated, but not fixed by that patch: a `DurationField` `__exact` entry with `q=P999999999D` also gives a 500 on SQLite since 6.1. The error is `OverflowError: Python int too large to convert to SQLite INTEGER`, raised by the sqlite3 driver at execution. Django prepares that value without error, so preparing the term can't detect it. I'm happy to handle it here or in a separate ticket.\r\n\r\nThis issue was found with the help of an AI assistant (Claude). I reviewed the analysis and re-ran the reproduction myself before filing."
+        }
+      }
+    },
+    "django:37563": {
+      "source": "django",
+      "ticket_id": 37563,
+      "watcher_issue_number": 223,
+      "status": "assigned",
+      "notification_comment_created": true,
+      "last_checked": "2026-12-03T16:43:18.175358+00:00",
+      "last_updated": "2026-12-03T16:43:18.175358+00:00",
+      "ticket_data": {
+        "id": 37563,
+        "source_id": "django",
+        "title": "Oracle connection pool leaks unused pools during concurrent initialization",
+        "description": "The Oracle database backend can leak connection pools when multiple threads access the `pool` property concurrently during initialization.\r\n\r\nIn `django/db/backends/oracle/base.py`, the `pool` property checks whether a pool exists in `_connection_pools`, creates one using `Database.create_pool()`, and registers it using `setdefault()`.\r\n\r\nIf two threads access the property simultaneously, both can pass the initial membership check and independently create connection pools for the same pool key. Although `setdefault()` ensures that only one pool is registered, the pool created by the losing thread is discarded without being closed.\r\n\r\nUnlike the PostgreSQL backend, which initializes its connection pool with `open=False` to avoid opening resources before registration, the Oracle backend creates its pool immediately. Consequently, the discarded pool may retain database sessions and other resources.\r\n\r\n**Steps to reproduce:**\r\n\r\n1. Configure the Oracle backend with connection pooling enabled.\r\n2. Ensure that the connection pool has not yet been initialized.\r\n3. Have two threads access the `pool` property concurrently.\r\n4. Synchronize the threads so that both pass the initial dictionary membership check before either registers its pool.\r\n\r\nBoth threads can then create separate pool instances, but only one is retained in `_connection_pools`.\r\n\r\n**Expected behavior:**\r\n\r\nConcurrent initialization should not leave unused connection pools open. Any pool created but not registered should be properly closed.\r\n\r\n**Actual behavior:**\r\n\r\nThe pool created by the losing thread is discarded without being explicitly closed, potentially leaking database sessions and other resources.\r\n\r\nThe PostgreSQL backend already avoids this issue by creating its pool with `open=False`, as documented in its initialization code.\r\n\r\nThis issue concerns concurrent connection-pool initialization within a process and is separate from connection-pool behavior across process forks.",
+        "status": "assigned",
+        "resolution": "",
+        "created_at": "Dec 3, 2026, 6:32:58 AM",
+        "updated_at": "Dec 3, 2026, 6:32:58 AM",
+        "reporter": "Patel Namraa",
+        "owner": "Patel Namraa",
+        "component": "Database layer (models, ORM)",
+        "priority": "Low",
+        "severity": "Low",
+        "triage_stage": "Unreviewed",
+        "labels": [
+          "Unreviewed"
+        ],
+        "url": "https://code.djangoproject.com/ticket/37563",
+        "pr_url": null,
+        "pr_status": null,
+        "raw_data": {
+          "id": "37563",
+          "Summary": "Oracle connection pool leaks unused pools during concurrent initialization",
+          "Type": "Bug",
+          "Status": "assigned",
+          "Component": "Database layer (models, ORM)",
+          "Severity": "Low",
+          "Resolution": "",
+          "Created": "Dec 3, 2026, 6:32:58 AM",
+          "Modified": "Dec 3, 2026, 6:32:58 AM",
+          "Reporter": "Patel Namraa",
+          "Owner": "Patel Namraa",
+          "Triage Stage": "Unreviewed",
+          "Has patch": "0",
+          "Needs tests": "0",
+          "Needs documentation": "0",
+          "UI/UX": "0",
+          "Description": "The Oracle database backend can leak connection pools when multiple threads access the `pool` property concurrently during initialization.\r\n\r\nIn `django/db/backends/oracle/base.py`, the `pool` property checks whether a pool exists in `_connection_pools`, creates one using `Database.create_pool()`, and registers it using `setdefault()`.\r\n\r\nIf two threads access the property simultaneously, both can pass the initial membership check and independently create connection pools for the same pool key. Although `setdefault()` ensures that only one pool is registered, the pool created by the losing thread is discarded without being closed.\r\n\r\nUnlike the PostgreSQL backend, which initializes its connection pool with `open=False` to avoid opening resources before registration, the Oracle backend creates its pool immediately. Consequently, the discarded pool may retain database sessions and other resources.\r\n\r\n**Steps to reproduce:**\r\n\r\n1. Configure the Oracle backend with connection pooling enabled.\r\n2. Ensure that the connection pool has not yet been initialized.\r\n3. Have two threads access the `pool` property concurrently.\r\n4. Synchronize the threads so that both pass the initial dictionary membership check before either registers its pool.\r\n\r\nBoth threads can then create separate pool instances, but only one is retained in `_connection_pools`.\r\n\r\n**Expected behavior:**\r\n\r\nConcurrent initialization should not leave unused connection pools open. Any pool created but not registered should be properly closed.\r\n\r\n**Actual behavior:**\r\n\r\nThe pool created by the losing thread is discarded without being explicitly closed, potentially leaking database sessions and other resources.\r\n\r\nThe PostgreSQL backend already avoids this issue by creating its pool with `open=False`, as documented in its initialization code.\r\n\r\nThis issue concerns concurrent connection-pool initialization within a process and is separate from connection-pool behavior across process forks."
+        }
+      }
+    },
+    "django:37564": {
+      "source": "django",
+      "ticket_id": 37564,
+      "watcher_issue_number": 224,
+      "status": "new",
+      "notification_comment_created": true,
+      "last_checked": "2026-12-03T16:43:20.268994+00:00",
+      "last_updated": "2026-12-03T16:43:20.268994+00:00",
+      "ticket_data": {
+        "id": 37564,
+        "source_id": "django",
+        "title": "`_(\"...\")` template literals containing `%` render a doubled `%%` and don't match the msgid that `makemessages` extracts",
+        "description": "A `_(\"...\")` string containing `%` is breaking translation (but it works for `{% translate %}`):\r\n\r\n{{{#!django\r\n{% load i18n %}\r\n{% translate \"100%\" %}  {# 100%  #}\r\n{{ _(\"100%\") }}         {# 100%% #}\r\n}}}\r\n\r\nIt also can't be translated: `makemessages` extracts `msgid \"100%\"`, but at render time Django looks up `\"100%%\"`:\r\n\r\n{{{#!python\r\n>>> from django.utils.translation.template import templatize\r\n>>> templatize('{% load i18n %}{% translate \"100%\" %}{{ _(\"100%\") }}')\r\n\"... gettext(u'100%%')  _(\\\"100%\\\")\"\r\n}}}\r\n\r\nSeems to be due to #24257 fix ([changeset:b7508896]): it doubled `%` in `Variable.resolve()`, which `_()` also goes through, but undid it only in `{% translate %}`, and doubled `%` at extraction only for `{% translate %}`.\r\n\r\n'''Suggested fix:''' treat `_()` like `{% translate %}`: undo the `%%` after `gettext` in `Variable.resolve()`, and double `%` in `_()` literals in `templatize()`.\r\n\r\nFound while porting the template engine in [https://github.com/LilyFirefly/django-rusty-templates django-rusty-templates] ([https://github.com/LilyFirefly/django-rusty-templates/pull/642#discussion_r4785581544 discussion]).\r\n",
+        "status": "new",
+        "resolution": "",
+        "created_at": "Dec 3, 2026, 7:58:50 AM",
+        "updated_at": "Dec 3, 2026, 8:26:32 AM",
+        "reporter": "Thibaut Decombe",
+        "owner": "",
+        "component": "Template system",
+        "priority": "Low",
+        "severity": "Low",
+        "triage_stage": "Accepted",
+        "labels": [
+          "Accepted"
+        ],
+        "url": "https://code.djangoproject.com/ticket/37564",
+        "pr_url": "https://github.com/LilyFirefly/django-rusty-templates/pull/642",
+        "pr_status": "merged",
+        "raw_data": {
+          "id": "37564",
+          "Summary": "`_(\"...\")` template literals containing `%` render a doubled `%%` and don't match the msgid that `makemessages` extracts",
+          "Type": "Bug",
+          "Status": "new",
+          "Component": "Template system",
+          "Severity": "Low",
+          "Resolution": "",
+          "Created": "Dec 3, 2026, 7:58:50 AM",
+          "Modified": "Dec 3, 2026, 8:26:32 AM",
+          "Reporter": "Thibaut Decombe",
+          "Owner": "",
+          "Triage Stage": "Accepted",
+          "Has patch": "0",
+          "Needs tests": "0",
+          "Needs documentation": "0",
+          "UI/UX": "0",
+          "Description": "A `_(\"...\")` string containing `%` is breaking translation (but it works for `{% translate %}`):\r\n\r\n{{{#!django\r\n{% load i18n %}\r\n{% translate \"100%\" %}  {# 100%  #}\r\n{{ _(\"100%\") }}         {# 100%% #}\r\n}}}\r\n\r\nIt also can't be translated: `makemessages` extracts `msgid \"100%\"`, but at render time Django looks up `\"100%%\"`:\r\n\r\n{{{#!python\r\n>>> from django.utils.translation.template import templatize\r\n>>> templatize('{% load i18n %}{% translate \"100%\" %}{{ _(\"100%\") }}')\r\n\"... gettext(u'100%%')  _(\\\"100%\\\")\"\r\n}}}\r\n\r\nSeems to be due to #24257 fix ([changeset:b7508896]): it doubled `%` in `Variable.resolve()`, which `_()` also goes through, but undid it only in `{% translate %}`, and doubled `%` at extraction only for `{% translate %}`.\r\n\r\n'''Suggested fix:''' treat `_()` like `{% translate %}`: undo the `%%` after `gettext` in `Variable.resolve()`, and double `%` in `_()` literals in `templatize()`.\r\n\r\nFound while porting the template engine in [https://github.com/LilyFirefly/django-rusty-templates django-rusty-templates] ([https://github.com/LilyFirefly/django-rusty-templates/pull/642#discussion_r4785581544 discussion]).\r\n"
+        }
+      }
+    },
+    "django:37565": {
+      "source": "django",
+      "ticket_id": 37565,
+      "watcher_issue_number": 225,
+      "status": "assigned",
+      "notification_comment_created": true,
+      "last_checked": "2026-12-03T16:43:22.301114+00:00",
+      "last_updated": "2026-12-03T16:43:22.301114+00:00",
+      "ticket_data": {
+        "id": 37565,
+        "source_id": "django",
+        "title": "Enforce bullet style as * instead of - in documentation",
+        "description": "The preference in our documentation is to use `*` instead of `-`. We should have a linting rule for this. Our `docs/lint.py` has a few of these rules and one to check for this isn't super difficult to add. There aren't existing linting rules n doc8 or rstcheck for bullet style that we could enable.\r\n\r\nThis would remove the need for a type of nitpick code review comments and/or trying to decide whether a reviewer should just push a commit fixing that themselves.\r\n\r\n\r\nIf accepted, I suspect the change should be 2 commits:\r\n\r\n1. Add the new bullet style checker\r\n2. Update the existing 200+ instances where we are using `-`\r\n\r\nI've implemented the checker myself, it's about 20 lines of code that's fairly straightforward. It's less if we decide to not catch the nested lists.",
+        "status": "assigned",
+        "resolution": "",
+        "created_at": "Dec 3, 2026, 9:46:58 AM",
+        "updated_at": "Dec 3, 2026, 9:46:58 AM",
+        "reporter": "Tim Schilling",
+        "owner": "Django Sprints",
+        "component": "Documentation",
+        "priority": "Low",
+        "severity": "Low",
+        "triage_stage": "Unreviewed",
+        "labels": [
+          "Unreviewed"
+        ],
+        "url": "https://code.djangoproject.com/ticket/37565",
+        "pr_url": null,
+        "pr_status": null,
+        "raw_data": {
+          "id": "37565",
+          "Summary": "Enforce bullet style as * instead of - in documentation",
+          "Type": "Cleanup/optimization",
+          "Status": "assigned",
+          "Component": "Documentation",
+          "Severity": "Low",
+          "Resolution": "",
+          "Created": "Dec 3, 2026, 9:46:58 AM",
+          "Modified": "Dec 3, 2026, 9:46:58 AM",
+          "Reporter": "Tim Schilling",
+          "Owner": "Django Sprints",
+          "Triage Stage": "Unreviewed",
+          "Has patch": "0",
+          "Needs tests": "0",
+          "Needs documentation": "0",
+          "UI/UX": "0",
+          "Description": "The preference in our documentation is to use `*` instead of `-`. We should have a linting rule for this. Our `docs/lint.py` has a few of these rules and one to check for this isn't super difficult to add. There aren't existing linting rules n doc8 or rstcheck for bullet style that we could enable.\r\n\r\nThis would remove the need for a type of nitpick code review comments and/or trying to decide whether a reviewer should just push a commit fixing that themselves.\r\n\r\n\r\nIf accepted, I suspect the change should be 2 commits:\r\n\r\n1. Add the new bullet style checker\r\n2. Update the existing 200+ instances where we are using `-`\r\n\r\nI've implemented the checker myself, it's about 20 lines of code that's fairly straightforward. It's less if we decide to not catch the nested lists."
         }
       }
     }
