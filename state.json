@@ -1,7 +1,7 @@
 {
   "sources": {
     "django": {
-      "last_seen_id": 37565
+      "last_seen_id": 37569
     }
   },
   "tracked": {
@@ -4574,6 +4574,206 @@
           "Needs documentation": "0",
           "UI/UX": "0",
           "Description": "The preference in our documentation is to use `*` instead of `-`. We should have a linting rule for this. Our `docs/lint.py` has a few of these rules and one to check for this isn't super difficult to add. There aren't existing linting rules n doc8 or rstcheck for bullet style that we could enable.\r\n\r\nThis would remove the need for a type of nitpick code review comments and/or trying to decide whether a reviewer should just push a commit fixing that themselves.\r\n\r\n\r\nIf accepted, I suspect the change should be 2 commits:\r\n\r\n1. Add the new bullet style checker\r\n2. Update the existing 200+ instances where we are using `-`\r\n\r\nI've implemented the checker myself, it's about 20 lines of code that's fairly straightforward. It's less if we decide to not catch the nested lists."
+        }
+      }
+    },
+    "django:37566": {
+      "source": "django",
+      "ticket_id": 37566,
+      "watcher_issue_number": 226,
+      "status": "assigned",
+      "notification_comment_created": true,
+      "last_checked": "2026-12-04T09:03:28.376872+00:00",
+      "last_updated": "2026-12-04T09:03:28.376872+00:00",
+      "ticket_data": {
+        "id": 37566,
+        "source_id": "django",
+        "title": "MediaType.quality accepts NaN, making accepted_types ordering depend on header order",
+        "description": "`MediaType.quality` in `django/http/request.py` does not correctly handle NaN quality values in the `Accept` header.\r\n\r\nThe current implementation checks whether the parsed quality value is less than 0 or greater than 1:\r\n\r\n{{{\r\nif quality < 0 or quality > 1:\r\n    return 1\r\n}}}\r\n\r\nHowever, Python's floating-point NaN value does not satisfy either comparison. Consequently, `q=nan` passes the validation and is returned as a quality value instead of falling back to the default quality of 1.\r\n\r\nThis causes inconsistent content negotiation because NaN does not behave normally during comparisons and can affect the ordering of accepted media types.\r\n\r\nFor example:\r\n\r\n{{{\r\n>>> from django.conf import settings\r\n>>> settings.configure()\r\n>>> from django.http import HttpRequest\r\n\r\n>>> request = HttpRequest()\r\n>>> request.META[\"HTTP_ACCEPT\"] = (\r\n...     \"text/html;q=nan, application/json;q=0.5\"\r\n... )\r\n>>> request.get_preferred_type([\"text/html\", \"application/json\"])\r\n'text/html'\r\n\r\n>>> request = HttpRequest()\r\n>>> request.META[\"HTTP_ACCEPT\"] = (\r\n...     \"application/json;q=0.5, text/html;q=nan\"\r\n... )\r\n>>> request.get_preferred_type([\"text/html\", \"application/json\"])\r\n'application/json'\r\n}}}\r\n\r\nThe preferred media type changes depending on the order of the values in the `Accept` header, even though the same media types and quality values are supplied.\r\n\r\n**Proposed fix**\r\n\r\nChange the range validation to use a chained comparison:\r\n\r\n{{{\r\nif not 0 <= quality <= 1:\r\n    return 1\r\n}}}\r\n\r\nThis also catches NaN because the chained comparison evaluates to `False` for NaN. Invalid quality values will then follow the existing fallback behavior.\r\n\r\nRegression tests should cover `q=nan`, `q=NaN`, `q=-nan`, and positive and negative infinity, as well as verifying that the preferred media type does not change when the order of the `Accept` header values is reversed.",
+        "status": "assigned",
+        "resolution": "",
+        "created_at": "Dec 3, 2026, 11:01:20 AM",
+        "updated_at": "Dec 3, 2026, 11:01:20 AM",
+        "reporter": "Patel Namraa",
+        "owner": "Patel Namraa",
+        "component": "HTTP handling",
+        "priority": "Low",
+        "severity": "Low",
+        "triage_stage": "Unreviewed",
+        "labels": [
+          "Unreviewed"
+        ],
+        "url": "https://code.djangoproject.com/ticket/37566",
+        "pr_url": null,
+        "pr_status": null,
+        "raw_data": {
+          "id": "37566",
+          "Summary": "MediaType.quality accepts NaN, making accepted_types ordering depend on header order",
+          "Type": "Bug",
+          "Status": "assigned",
+          "Component": "HTTP handling",
+          "Severity": "Low",
+          "Resolution": "",
+          "Created": "Dec 3, 2026, 11:01:20 AM",
+          "Modified": "Dec 3, 2026, 11:01:20 AM",
+          "Reporter": "Patel Namraa",
+          "Owner": "Patel Namraa",
+          "Triage Stage": "Unreviewed",
+          "Has patch": "0",
+          "Needs tests": "0",
+          "Needs documentation": "0",
+          "UI/UX": "0",
+          "Description": "`MediaType.quality` in `django/http/request.py` does not correctly handle NaN quality values in the `Accept` header.\r\n\r\nThe current implementation checks whether the parsed quality value is less than 0 or greater than 1:\r\n\r\n{{{\r\nif quality < 0 or quality > 1:\r\n    return 1\r\n}}}\r\n\r\nHowever, Python's floating-point NaN value does not satisfy either comparison. Consequently, `q=nan` passes the validation and is returned as a quality value instead of falling back to the default quality of 1.\r\n\r\nThis causes inconsistent content negotiation because NaN does not behave normally during comparisons and can affect the ordering of accepted media types.\r\n\r\nFor example:\r\n\r\n{{{\r\n>>> from django.conf import settings\r\n>>> settings.configure()\r\n>>> from django.http import HttpRequest\r\n\r\n>>> request = HttpRequest()\r\n>>> request.META[\"HTTP_ACCEPT\"] = (\r\n...     \"text/html;q=nan, application/json;q=0.5\"\r\n... )\r\n>>> request.get_preferred_type([\"text/html\", \"application/json\"])\r\n'text/html'\r\n\r\n>>> request = HttpRequest()\r\n>>> request.META[\"HTTP_ACCEPT\"] = (\r\n...     \"application/json;q=0.5, text/html;q=nan\"\r\n... )\r\n>>> request.get_preferred_type([\"text/html\", \"application/json\"])\r\n'application/json'\r\n}}}\r\n\r\nThe preferred media type changes depending on the order of the values in the `Accept` header, even though the same media types and quality values are supplied.\r\n\r\n**Proposed fix**\r\n\r\nChange the range validation to use a chained comparison:\r\n\r\n{{{\r\nif not 0 <= quality <= 1:\r\n    return 1\r\n}}}\r\n\r\nThis also catches NaN because the chained comparison evaluates to `False` for NaN. Invalid quality values will then follow the existing fallback behavior.\r\n\r\nRegression tests should cover `q=nan`, `q=NaN`, `q=-nan`, and positive and negative infinity, as well as verifying that the preferred media type does not change when the order of the `Accept` header values is reversed."
+        }
+      }
+    },
+    "django:37567": {
+      "source": "django",
+      "ticket_id": 37567,
+      "watcher_issue_number": 227,
+      "status": "new",
+      "notification_comment_created": true,
+      "last_checked": "2026-12-04T09:03:30.256547+00:00",
+      "last_updated": "2026-12-04T09:03:30.256547+00:00",
+      "ticket_data": {
+        "id": 37567,
+        "source_id": "django",
+        "title": "Add system check when SECURE_CSP or SECURE_CSP_REPORT_ONLY is set without ContentSecurityPolicyMiddleware",
+        "description": "When a project defines a non-empty `SECURE_CSP` or `SECURE_CSP_REPORT_ONLY`\r\ndict without adding `django.middleware.csp.ContentSecurityPolicyMiddleware` to\r\n`MIDDLEWARE`, Django emits no warning and sends no CSP header (silent\r\nfail-open). This also suppresses `security.W027` (#37084), which is gated on\r\n`_csp_middleware()`, and unlike invalid directives (#36831), browsers emit no\r\nconsole feedback because no header is present.\r\n\r\nProposed check (`security.W028`, mirroring `security.W001`/`W002`/`W003` and\r\n`security.W027`): warn when either `SECURE_CSP` or `SECURE_CSP_REPORT_ONLY` is\r\na non-empty dict and `ContentSecurityPolicyMiddleware` is missing from\r\n`MIDDLEWARE`.\r\n\r\nHappy to submit a focused PR with tests and docs if this is accepted.",
+        "status": "new",
+        "resolution": "",
+        "created_at": "Dec 3, 2026, 7:26:52 PM",
+        "updated_at": "Dec 3, 2026, 7:26:52 PM",
+        "reporter": "VCoder101",
+        "owner": "",
+        "component": "CSP",
+        "priority": "Low",
+        "severity": "Low",
+        "triage_stage": "Unreviewed",
+        "labels": [
+          "Unreviewed"
+        ],
+        "url": "https://code.djangoproject.com/ticket/37567",
+        "pr_url": null,
+        "pr_status": null,
+        "raw_data": {
+          "id": "37567",
+          "Summary": "Add system check when SECURE_CSP or SECURE_CSP_REPORT_ONLY is set without ContentSecurityPolicyMiddleware",
+          "Type": "New feature",
+          "Status": "new",
+          "Component": "CSP",
+          "Severity": "Low",
+          "Resolution": "",
+          "Created": "Dec 3, 2026, 7:26:52 PM",
+          "Modified": "Dec 3, 2026, 7:26:52 PM",
+          "Reporter": "VCoder101",
+          "Owner": "",
+          "Triage Stage": "Unreviewed",
+          "Has patch": "0",
+          "Needs tests": "0",
+          "Needs documentation": "0",
+          "UI/UX": "0",
+          "Description": "When a project defines a non-empty `SECURE_CSP` or `SECURE_CSP_REPORT_ONLY`\r\ndict without adding `django.middleware.csp.ContentSecurityPolicyMiddleware` to\r\n`MIDDLEWARE`, Django emits no warning and sends no CSP header (silent\r\nfail-open). This also suppresses `security.W027` (#37084), which is gated on\r\n`_csp_middleware()`, and unlike invalid directives (#36831), browsers emit no\r\nconsole feedback because no header is present.\r\n\r\nProposed check (`security.W028`, mirroring `security.W001`/`W002`/`W003` and\r\n`security.W027`): warn when either `SECURE_CSP` or `SECURE_CSP_REPORT_ONLY` is\r\na non-empty dict and `ContentSecurityPolicyMiddleware` is missing from\r\n`MIDDLEWARE`.\r\n\r\nHappy to submit a focused PR with tests and docs if this is accepted."
+        }
+      }
+    },
+    "django:37568": {
+      "source": "django",
+      "ticket_id": 37568,
+      "watcher_issue_number": 228,
+      "status": "new",
+      "notification_comment_created": true,
+      "last_checked": "2026-12-04T09:03:31.998011+00:00",
+      "last_updated": "2026-12-04T09:03:31.998011+00:00",
+      "ticket_data": {
+        "id": 37568,
+        "source_id": "django",
+        "title": "Harden django.utils.archive and TemplateCommand extraction (permission mask, pre-validation, special ZIP entries, streaming)",
+        "description": "As suggested during the review of #37390, this ticket tracks permission masking and closely related extraction hardening in `django/utils/archive.py` and `django/core/management/templates.py`, without overlapping #37390 (PR #22116, special tar members) or #36588 (PR #21843, `--size-limit` header check).\r\n\r\n### Issues observed on `main` (`5b0c26e7`)\r\n\r\n1. **Special permission bits preserved (`CWE-276` / `CWE-732`):**\r\n   - `BaseArchive._copy_permissions()` (`django/utils/archive.py:108-115`) calls `os.chmod(filename, mode)` directly without masking `0o777`, preserving `setuid` (`0o4000`), `setgid` (`0o2000`), and `sticky` (`0o1000`) bits on both TAR and ZIP entries (and passing `S_IFMT` bits through).\r\n   - `TemplateCommand.apply_umask()` (`django/core/management/templates.py:392-396`) uses `stat.S_IMODE(os.stat(old_path).st_mode)` without `& 0o777`, preserving `setuid`/`setgid`/`sticky` bits when copying from local `--template` directories.\r\n\r\n2. **Partial writes before `SuspiciousOperation`:**\r\n   - Both `TarArchive.extract()` and `ZipArchive.extract()` validate each member's `target_filename()` inline during the write loop. If an archive contains `tpl/good.txt` followed by `tpl/../../escape.txt`, `good.txt` is written to disk before extraction aborts.\r\n\r\n3. **Non-regular ZIP entries extracted silently:**\r\n   - `ZipArchive.extract()` does not inspect `stat.S_IFMT(info.external_attr >> 16)`. Symlinks (`S_IFLNK`), FIFOs (`S_IFIFO`), devices (`S_IFCHR`/`S_IFBLK`), and sockets (`S_IFSOCK`) are extracted as regular files containing the link target / payload.\r\n\r\n4. **Unbounded in-memory reads during ZIP extraction and template download:**\r\n   - `ZipArchive.extract()` calls `self._archive.read(name)` **before** validating `target_filename(to_path, name)`, buffering the entire decompressed member in memory even for invalid paths.\r\n   - `TemplateCommand.download()` (`django/core/management/templates.py:328`) calls `target.write(source.read())` instead of streaming via `shutil.copyfileobj()`.\r\n\r\n5. **`UnboundLocalError` on broken symlinks in `TarArchive.extract()`:**\r\n   - If `self._archive.extractfile(member)` raises `KeyError`/`AttributeError` (e.g. a broken symlink in a tar archive), `finally: if extracted:` raises `UnboundLocalError` because `extracted` is never initialized before `try:`.\r\n\r\n### Proposed changes\r\n\r\n1. Mask permissions with `& 0o777` in `BaseArchive._copy_permissions()` and `TemplateCommand.apply_umask()`.\r\n2. Pre-validate all member target paths (and ZIP POSIX file types) before creating any directories or writing files.\r\n3. In `ZipArchive.extract()`, reject POSIX file types other than `0` (DOS/no POSIX mode), `stat.S_IFREG`, and `stat.S_IFDIR` with `SuspiciousOperation(f\"Archive contains special file: '{orig_name}'\")`.\r\n4. Stream `ZipArchive.extract()` using `self._archive.open(info)` + `shutil.copyfileobj()`, and stream `TemplateCommand.download()` using `shutil.copyfileobj(source, target)`. Call `_copy_permissions()` after closing the output file.\r\n5. Initialize `extracted = None` before `try:` in `TarArchive.extract()`.\r\n\r\n### Relationship to open tickets\r\n\r\n- **#37390 (PR #22116):** filters non-`(isfile|issym|islnk)` members in `TarArchive`. Not modified here (if PR #22116 merges first, rebasing the `TarArchive.extract()` loop is trivial).\r\n- **#36588 (PR #21843):** adds a `--size-limit` cap. Not modified here; streaming `ZipArchive.extract()` and `download()` complements it.\r\n\r\nIf reviewers prefer keeping permission masking separate from path pre-validation / ZIP special files / streaming, I am happy to split this into two smaller linked tickets (e.g., (1) `0o777` masking in `_copy_permissions()` + `apply_umask()`, and (2) atomic pre-validation + ZIP special-file rejection + streaming + `extracted = None`).\r\n\r\n### Verification\r\n\r\nA draft patch with 7 new regression tests in `tests/utils_tests/test_archive.py` was tested on `main@5b0c26e7` (Python 3.13.18):\r\n- Before patch: `utils_tests.test_archive` \u2192 `Ran 11 tests \u2014 FAILED (failures=10, errors=1)`.\r\n- After patch:\r\n  - `utils_tests` (full module): `Ran 728 tests \u2014 OK (skipped=21)`.\r\n  - `admin_scripts` (full module, including `StartProject`/`StartApp`): `Ran 238 tests \u2014 OK`.\r\n\r\n*AI assistance disclosure: Arena.ai Agent Mode was used to assist with code analysis, drafting the ticket/patch/tests, and running local verification scripts. All behavior and test suites were verified locally and reviewed manually.*",
+        "status": "new",
+        "resolution": "",
+        "created_at": "Dec 3, 2026, 8:21:56 PM",
+        "updated_at": "Dec 3, 2026, 8:21:56 PM",
+        "reporter": "VCoder101",
+        "owner": "",
+        "component": "Utilities",
+        "priority": "Low",
+        "severity": "Low",
+        "triage_stage": "Unreviewed",
+        "labels": [
+          "Unreviewed"
+        ],
+        "url": "https://code.djangoproject.com/ticket/37568",
+        "pr_url": null,
+        "pr_status": null,
+        "raw_data": {
+          "id": "37568",
+          "Summary": "Harden django.utils.archive and TemplateCommand extraction (permission mask, pre-validation, special ZIP entries, streaming)",
+          "Type": "Cleanup/optimization",
+          "Status": "new",
+          "Component": "Utilities",
+          "Severity": "Low",
+          "Resolution": "",
+          "Created": "Dec 3, 2026, 8:21:56 PM",
+          "Modified": "Dec 3, 2026, 8:21:56 PM",
+          "Reporter": "VCoder101",
+          "Owner": "",
+          "Triage Stage": "Unreviewed",
+          "Has patch": "0",
+          "Needs tests": "0",
+          "Needs documentation": "0",
+          "UI/UX": "0",
+          "Description": "As suggested during the review of #37390, this ticket tracks permission masking and closely related extraction hardening in `django/utils/archive.py` and `django/core/management/templates.py`, without overlapping #37390 (PR #22116, special tar members) or #36588 (PR #21843, `--size-limit` header check).\r\n\r\n### Issues observed on `main` (`5b0c26e7`)\r\n\r\n1. **Special permission bits preserved (`CWE-276` / `CWE-732`):**\r\n   - `BaseArchive._copy_permissions()` (`django/utils/archive.py:108-115`) calls `os.chmod(filename, mode)` directly without masking `0o777`, preserving `setuid` (`0o4000`), `setgid` (`0o2000`), and `sticky` (`0o1000`) bits on both TAR and ZIP entries (and passing `S_IFMT` bits through).\r\n   - `TemplateCommand.apply_umask()` (`django/core/management/templates.py:392-396`) uses `stat.S_IMODE(os.stat(old_path).st_mode)` without `& 0o777`, preserving `setuid`/`setgid`/`sticky` bits when copying from local `--template` directories.\r\n\r\n2. **Partial writes before `SuspiciousOperation`:**\r\n   - Both `TarArchive.extract()` and `ZipArchive.extract()` validate each member's `target_filename()` inline during the write loop. If an archive contains `tpl/good.txt` followed by `tpl/../../escape.txt`, `good.txt` is written to disk before extraction aborts.\r\n\r\n3. **Non-regular ZIP entries extracted silently:**\r\n   - `ZipArchive.extract()` does not inspect `stat.S_IFMT(info.external_attr >> 16)`. Symlinks (`S_IFLNK`), FIFOs (`S_IFIFO`), devices (`S_IFCHR`/`S_IFBLK`), and sockets (`S_IFSOCK`) are extracted as regular files containing the link target / payload.\r\n\r\n4. **Unbounded in-memory reads during ZIP extraction and template download:**\r\n   - `ZipArchive.extract()` calls `self._archive.read(name)` **before** validating `target_filename(to_path, name)`, buffering the entire decompressed member in memory even for invalid paths.\r\n   - `TemplateCommand.download()` (`django/core/management/templates.py:328`) calls `target.write(source.read())` instead of streaming via `shutil.copyfileobj()`.\r\n\r\n5. **`UnboundLocalError` on broken symlinks in `TarArchive.extract()`:**\r\n   - If `self._archive.extractfile(member)` raises `KeyError`/`AttributeError` (e.g. a broken symlink in a tar archive), `finally: if extracted:` raises `UnboundLocalError` because `extracted` is never initialized before `try:`.\r\n\r\n### Proposed changes\r\n\r\n1. Mask permissions with `& 0o777` in `BaseArchive._copy_permissions()` and `TemplateCommand.apply_umask()`.\r\n2. Pre-validate all member target paths (and ZIP POSIX file types) before creating any directories or writing files.\r\n3. In `ZipArchive.extract()`, reject POSIX file types other than `0` (DOS/no POSIX mode), `stat.S_IFREG`, and `stat.S_IFDIR` with `SuspiciousOperation(f\"Archive contains special file: '{orig_name}'\")`.\r\n4. Stream `ZipArchive.extract()` using `self._archive.open(info)` + `shutil.copyfileobj()`, and stream `TemplateCommand.download()` using `shutil.copyfileobj(source, target)`. Call `_copy_permissions()` after closing the output file.\r\n5. Initialize `extracted = None` before `try:` in `TarArchive.extract()`.\r\n\r\n### Relationship to open tickets\r\n\r\n- **#37390 (PR #22116):** filters non-`(isfile|issym|islnk)` members in `TarArchive`. Not modified here (if PR #22116 merges first, rebasing the `TarArchive.extract()` loop is trivial).\r\n- **#36588 (PR #21843):** adds a `--size-limit` cap. Not modified here; streaming `ZipArchive.extract()` and `download()` complements it.\r\n\r\nIf reviewers prefer keeping permission masking separate from path pre-validation / ZIP special files / streaming, I am happy to split this into two smaller linked tickets (e.g., (1) `0o777` masking in `_copy_permissions()` + `apply_umask()`, and (2) atomic pre-validation + ZIP special-file rejection + streaming + `extracted = None`).\r\n\r\n### Verification\r\n\r\nA draft patch with 7 new regression tests in `tests/utils_tests/test_archive.py` was tested on `main@5b0c26e7` (Python 3.13.18):\r\n- Before patch: `utils_tests.test_archive` \u2192 `Ran 11 tests \u2014 FAILED (failures=10, errors=1)`.\r\n- After patch:\r\n  - `utils_tests` (full module): `Ran 728 tests \u2014 OK (skipped=21)`.\r\n  - `admin_scripts` (full module, including `StartProject`/`StartApp`): `Ran 238 tests \u2014 OK`.\r\n\r\n*AI assistance disclosure: Arena.ai Agent Mode was used to assist with code analysis, drafting the ticket/patch/tests, and running local verification scripts. All behavior and test suites were verified locally and reviewed manually.*"
+        }
+      }
+    },
+    "django:37569": {
+      "source": "django",
+      "ticket_id": 37569,
+      "watcher_issue_number": 229,
+      "status": "new",
+      "notification_comment_created": true,
+      "last_checked": "2026-12-04T09:03:33.885168+00:00",
+      "last_updated": "2026-12-04T09:03:33.885168+00:00",
+      "ticket_data": {
+        "id": 37569,
+        "source_id": "django",
+        "title": "Support {% csp_nonce_attr %} and remove inline onclick handlers in built-in debug templates (follow-up to #33180 and #36825)",
+        "description": "### Background and relation to #33180 / #36825\r\n\r\nIn #33180 (closed `fixed` on 2025-09-02), Django resolved broken debug pages under strict CSP policies by decorating `technical_500_response`, `technical_404_response`, and `default_urlconf` in `django/views/debug.py` (lines 64-65, 629-630, 693-694) with:\r\n\r\n```python\r\n@csp_override({})\r\n@csp_report_only_override({})\r\n```\r\n\r\nMoving CSS/JS to external static files was intentionally avoided in #33180 to prevent chained failures when static file handling causes the error.\r\n\r\nSince then, #36825 introduced nonce-based CSP support across `contrib.admin`, and `django/views/templates/csrf_403.html` (line 8) already uses `<style {% csp_nonce_attr %}>` with `csp(request)` merged into its fallback `Context` (`django/views/csrf.py:68`).\r\n\r\nA full scan of `django/**/*.html` on `main` (`5b0c26e7`) shows that the **only** 4 remaining `<style>` / `<script>` elements without `{% csp_nonce_attr %}` in Django are in the three debug templates:\r\n\r\n- `django/views/templates/technical_500.html`: `<style>` (line 9) and `<script>` (line 83)\r\n- `django/views/templates/technical_404.html`: `<style>` (line 8)\r\n- `django/views/templates/default_urlconf.html`: `<style>` (line 10)\r\n\r\nAdditionally, `django/views/templates/technical_500.html` contains 4 inline `onclick=` attributes (lines 228, 257, 262, 267):\r\n- Line 228: `onclick=\"return switchPastebinFriendly(this);\"`\r\n- Lines 257, 262, 267: `onclick=\"toggle('pre{{ frame.id }}', 'post{{ frame.id }}')\"`\r\n\r\n### Motivation\r\n\r\nEven though debug pages are for `DEBUG=True` only and `@csp_override({})` already suppresses Django's own `ContentSecurityPolicyMiddleware` header:\r\n\r\n1. As noted in #33180 comment:11, `@csp_override({})` completely strips the app's CSP protection (instead of preserving a strict nonce-based policy) and does not help when a project wants nonce support in a custom debug/error reporter or inspects CSP headers consistently across all views in development/staging.\r\n2. Keeping inline `<style>` / `<script>` with `{% csp_nonce_attr %}` and moving the 4 `onclick` handlers into `addEventListener` inside the existing inline `<script>` preserves full self-containment (no dependency on `staticfiles`, no chained failures, and `is_email=True` continues to emit plain `<style>` without a nonce when no `request` nonce is present).\r\n3. It finishes aligning the last 3 built-in Django HTML templates with `csrf_403.html` and `contrib.admin`.\r\n\r\n### Note on trade-offs / existing behavior\r\n\r\n- What if a project configures a strict CSP **without** `CSP.NONCE` (e.g., `script-src: 'self'`, `style-src: 'self'`)? Removing `@csp_override({})` unconditionally would break styling/JS on debug pages in that configuration. Two possible options to discuss:\r\n  - **Option A (lowest risk / backwards compatible):** Keep `@csp_override({})` / `@csp_report_only_override({})` on the views (or disable CSP only when `CSP.NONCE` is not active), while still adding `{% csp_nonce_attr %}` (merging `csp(request)` when `request` is available, matching `views/csrf.py:68`) and migrating the 4 `onclick=` attributes to `addEventListener`.\r\n  - **Option B:** Use nonce-based headers whenever `CSP.NONCE` is configured for `script-src`/`style-src`, falling back to empty override otherwise.\r\n\r\nI understand #33180 considered the current `@csp_override({})` workaround sufficient, so I am opening this ticket for design feedback before submitting a PR. If accepted, I am happy to provide a patch and tests following `admin_views/test_csp.py` and `view_tests/tests/test_debug.py`.\r\n\r\n*AI assistance disclosure: Arena.ai Agent Mode was used to scan Django's templates, check ticket history (#33180, #36825), and assist with drafting this ticket description. All file paths, line numbers, and baseline CSP test runs (`73/73 OK`) were verified locally and reviewed manually.*",
+        "status": "new",
+        "resolution": "",
+        "created_at": "Dec 3, 2026, 8:22:47 PM",
+        "updated_at": "Dec 3, 2026, 8:22:47 PM",
+        "reporter": "VCoder101",
+        "owner": "",
+        "component": "Error reporting",
+        "priority": "Low",
+        "severity": "Low",
+        "triage_stage": "Unreviewed",
+        "labels": [
+          "Unreviewed"
+        ],
+        "url": "https://code.djangoproject.com/ticket/37569",
+        "pr_url": null,
+        "pr_status": null,
+        "raw_data": {
+          "id": "37569",
+          "Summary": "Support {% csp_nonce_attr %} and remove inline onclick handlers in built-in debug templates (follow-up to #33180 and #36825)",
+          "Type": "Cleanup/optimization",
+          "Status": "new",
+          "Component": "Error reporting",
+          "Severity": "Low",
+          "Resolution": "",
+          "Created": "Dec 3, 2026, 8:22:47 PM",
+          "Modified": "Dec 3, 2026, 8:22:47 PM",
+          "Reporter": "VCoder101",
+          "Owner": "",
+          "Triage Stage": "Unreviewed",
+          "Has patch": "0",
+          "Needs tests": "0",
+          "Needs documentation": "0",
+          "UI/UX": "0",
+          "Description": "### Background and relation to #33180 / #36825\r\n\r\nIn #33180 (closed `fixed` on 2025-09-02), Django resolved broken debug pages under strict CSP policies by decorating `technical_500_response`, `technical_404_response`, and `default_urlconf` in `django/views/debug.py` (lines 64-65, 629-630, 693-694) with:\r\n\r\n```python\r\n@csp_override({})\r\n@csp_report_only_override({})\r\n```\r\n\r\nMoving CSS/JS to external static files was intentionally avoided in #33180 to prevent chained failures when static file handling causes the error.\r\n\r\nSince then, #36825 introduced nonce-based CSP support across `contrib.admin`, and `django/views/templates/csrf_403.html` (line 8) already uses `<style {% csp_nonce_attr %}>` with `csp(request)` merged into its fallback `Context` (`django/views/csrf.py:68`).\r\n\r\nA full scan of `django/**/*.html` on `main` (`5b0c26e7`) shows that the **only** 4 remaining `<style>` / `<script>` elements without `{% csp_nonce_attr %}` in Django are in the three debug templates:\r\n\r\n- `django/views/templates/technical_500.html`: `<style>` (line 9) and `<script>` (line 83)\r\n- `django/views/templates/technical_404.html`: `<style>` (line 8)\r\n- `django/views/templates/default_urlconf.html`: `<style>` (line 10)\r\n\r\nAdditionally, `django/views/templates/technical_500.html` contains 4 inline `onclick=` attributes (lines 228, 257, 262, 267):\r\n- Line 228: `onclick=\"return switchPastebinFriendly(this);\"`\r\n- Lines 257, 262, 267: `onclick=\"toggle('pre{{ frame.id }}', 'post{{ frame.id }}')\"`\r\n\r\n### Motivation\r\n\r\nEven though debug pages are for `DEBUG=True` only and `@csp_override({})` already suppresses Django's own `ContentSecurityPolicyMiddleware` header:\r\n\r\n1. As noted in #33180 comment:11, `@csp_override({})` completely strips the app's CSP protection (instead of preserving a strict nonce-based policy) and does not help when a project wants nonce support in a custom debug/error reporter or inspects CSP headers consistently across all views in development/staging.\r\n2. Keeping inline `<style>` / `<script>` with `{% csp_nonce_attr %}` and moving the 4 `onclick` handlers into `addEventListener` inside the existing inline `<script>` preserves full self-containment (no dependency on `staticfiles`, no chained failures, and `is_email=True` continues to emit plain `<style>` without a nonce when no `request` nonce is present).\r\n3. It finishes aligning the last 3 built-in Django HTML templates with `csrf_403.html` and `contrib.admin`.\r\n\r\n### Note on trade-offs / existing behavior\r\n\r\n- What if a project configures a strict CSP **without** `CSP.NONCE` (e.g., `script-src: 'self'`, `style-src: 'self'`)? Removing `@csp_override({})` unconditionally would break styling/JS on debug pages in that configuration. Two possible options to discuss:\r\n  - **Option A (lowest risk / backwards compatible):** Keep `@csp_override({})` / `@csp_report_only_override({})` on the views (or disable CSP only when `CSP.NONCE` is not active), while still adding `{% csp_nonce_attr %}` (merging `csp(request)` when `request` is available, matching `views/csrf.py:68`) and migrating the 4 `onclick=` attributes to `addEventListener`.\r\n  - **Option B:** Use nonce-based headers whenever `CSP.NONCE` is configured for `script-src`/`style-src`, falling back to empty override otherwise.\r\n\r\nI understand #33180 considered the current `@csp_override({})` workaround sufficient, so I am opening this ticket for design feedback before submitting a PR. If accepted, I am happy to provide a patch and tests following `admin_views/test_csp.py` and `view_tests/tests/test_debug.py`.\r\n\r\n*AI assistance disclosure: Arena.ai Agent Mode was used to scan Django's templates, check ticket history (#33180, #36825), and assist with drafting this ticket description. All file paths, line numbers, and baseline CSP test runs (`73/73 OK`) were verified locally and reviewed manually.*"
         }
       }
     }
