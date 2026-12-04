@@ -1,7 +1,7 @@
 {
   "sources": {
     "django": {
-      "last_seen_id": 37569
+      "last_seen_id": 37570
     }
   },
   "tracked": {
@@ -4774,6 +4774,56 @@
           "Needs documentation": "0",
           "UI/UX": "0",
           "Description": "### Background and relation to #33180 / #36825\r\n\r\nIn #33180 (closed `fixed` on 2025-09-02), Django resolved broken debug pages under strict CSP policies by decorating `technical_500_response`, `technical_404_response`, and `default_urlconf` in `django/views/debug.py` (lines 64-65, 629-630, 693-694) with:\r\n\r\n```python\r\n@csp_override({})\r\n@csp_report_only_override({})\r\n```\r\n\r\nMoving CSS/JS to external static files was intentionally avoided in #33180 to prevent chained failures when static file handling causes the error.\r\n\r\nSince then, #36825 introduced nonce-based CSP support across `contrib.admin`, and `django/views/templates/csrf_403.html` (line 8) already uses `<style {% csp_nonce_attr %}>` with `csp(request)` merged into its fallback `Context` (`django/views/csrf.py:68`).\r\n\r\nA full scan of `django/**/*.html` on `main` (`5b0c26e7`) shows that the **only** 4 remaining `<style>` / `<script>` elements without `{% csp_nonce_attr %}` in Django are in the three debug templates:\r\n\r\n- `django/views/templates/technical_500.html`: `<style>` (line 9) and `<script>` (line 83)\r\n- `django/views/templates/technical_404.html`: `<style>` (line 8)\r\n- `django/views/templates/default_urlconf.html`: `<style>` (line 10)\r\n\r\nAdditionally, `django/views/templates/technical_500.html` contains 4 inline `onclick=` attributes (lines 228, 257, 262, 267):\r\n- Line 228: `onclick=\"return switchPastebinFriendly(this);\"`\r\n- Lines 257, 262, 267: `onclick=\"toggle('pre{{ frame.id }}', 'post{{ frame.id }}')\"`\r\n\r\n### Motivation\r\n\r\nEven though debug pages are for `DEBUG=True` only and `@csp_override({})` already suppresses Django's own `ContentSecurityPolicyMiddleware` header:\r\n\r\n1. As noted in #33180 comment:11, `@csp_override({})` completely strips the app's CSP protection (instead of preserving a strict nonce-based policy) and does not help when a project wants nonce support in a custom debug/error reporter or inspects CSP headers consistently across all views in development/staging.\r\n2. Keeping inline `<style>` / `<script>` with `{% csp_nonce_attr %}` and moving the 4 `onclick` handlers into `addEventListener` inside the existing inline `<script>` preserves full self-containment (no dependency on `staticfiles`, no chained failures, and `is_email=True` continues to emit plain `<style>` without a nonce when no `request` nonce is present).\r\n3. It finishes aligning the last 3 built-in Django HTML templates with `csrf_403.html` and `contrib.admin`.\r\n\r\n### Note on trade-offs / existing behavior\r\n\r\n- What if a project configures a strict CSP **without** `CSP.NONCE` (e.g., `script-src: 'self'`, `style-src: 'self'`)? Removing `@csp_override({})` unconditionally would break styling/JS on debug pages in that configuration. Two possible options to discuss:\r\n  - **Option A (lowest risk / backwards compatible):** Keep `@csp_override({})` / `@csp_report_only_override({})` on the views (or disable CSP only when `CSP.NONCE` is not active), while still adding `{% csp_nonce_attr %}` (merging `csp(request)` when `request` is available, matching `views/csrf.py:68`) and migrating the 4 `onclick=` attributes to `addEventListener`.\r\n  - **Option B:** Use nonce-based headers whenever `CSP.NONCE` is configured for `script-src`/`style-src`, falling back to empty override otherwise.\r\n\r\nI understand #33180 considered the current `@csp_override({})` workaround sufficient, so I am opening this ticket for design feedback before submitting a PR. If accepted, I am happy to provide a patch and tests following `admin_views/test_csp.py` and `view_tests/tests/test_debug.py`.\r\n\r\n*AI assistance disclosure: Arena.ai Agent Mode was used to scan Django's templates, check ticket history (#33180, #36825), and assist with drafting this ticket description. All file paths, line numbers, and baseline CSP test runs (`73/73 OK`) were verified locally and reviewed manually.*"
+        }
+      }
+    },
+    "django:37570": {
+      "source": "django",
+      "ticket_id": 37570,
+      "watcher_issue_number": 230,
+      "status": "new",
+      "notification_comment_created": true,
+      "last_checked": "2026-12-04T18:11:46.937657+00:00",
+      "last_updated": "2026-12-04T18:11:46.937657+00:00",
+      "ticket_data": {
+        "id": 37570,
+        "source_id": "django",
+        "title": "SQLite crashes when renaming a foreign key in a composite primary key without squashing",
+        "description": "On Django main 936ffb0 with SQLite, create a Product model and a Line model with a product ForeignKey, an integer sequence, and pk = models.CompositePrimaryKey(\"product_id\", \"sequence\"). Apply the initial migration. Rename product to item, update the key to (\"item_id\", \"sequence\"), and generate the rename migration (answer yes to the rename prompt). Apply it without squashing.\r\n\r\nThe generated RenameField runs before AlterField and raises FieldDoesNotExist: NewLine has no field named 'product_id'. Expected: the migration succeeds and the SQLite primary key columns are item_id and sequence, in that order. Related optimizer ticket: #37516.\r\n\r\nOpenAI Codex assisted with reproduction and drafting this report.\r\n\r\nStandalone reproducer (requires Django and uses an in-memory SQLite database):\r\n{{{#!python\r\n\"\"\"Generate and apply a foreign-key rename in an in-memory SQLite database.\"\"\"\r\n\r\nimport django\r\nfrom django.conf import settings\r\nfrom django.db import connection, migrations, models\r\nfrom django.db.migrations.autodetector import MigrationAutodetector\r\nfrom django.db.migrations.questioner import MigrationQuestioner\r\nfrom django.db.migrations.state import ProjectState\r\n\r\n\r\ndef initial_operations(fk):\r\n    return [\r\n        migrations.CreateModel(\"Product\", [(\"id\", models.AutoField(primary_key=True))]),\r\n        migrations.CreateModel(\r\n            \"Line\",\r\n            [\r\n                (\"pk\", models.CompositePrimaryKey(fk + \"_id\", \"sequence\")),\r\n                (fk, models.ForeignKey(\"review.Product\", on_delete=models.CASCADE)),\r\n                (\"sequence\", models.IntegerField()),\r\n            ],\r\n        ),\r\n    ]\r\n\r\n\r\ndef main():\r\n    settings.configure(\r\n        DATABASES={\r\n            \"default\": {\"ENGINE\": \"django.db.backends.sqlite3\", \"NAME\": \":memory:\"}\r\n        },\r\n        INSTALLED_APPS=[],\r\n    )\r\n    django.setup()\r\n    before = ProjectState()\r\n    after = ProjectState()\r\n    for state, field_name in [(before, \"product\"), (after, \"item\")]:\r\n        for operation in initial_operations(field_name):\r\n            operation.state_forwards(\"review\", state)\r\n    detector = MigrationAutodetector(\r\n        before, after, MigrationQuestioner({\"ask_rename\": True})\r\n    )\r\n    changes = detector._detect_changes()[\"review\"]\r\n    for migration in changes:\r\n        print([op.describe() for op in migration.operations], flush=True)\r\n\r\n    initial = migrations.Migration(\"initial\", \"review\")\r\n    initial.operations = initial_operations(\"product\")\r\n    with connection.schema_editor() as editor:\r\n        state = initial.apply(ProjectState(), editor)\r\n        for migration in changes:\r\n            state = migration.apply(state, editor)\r\n    with connection.cursor() as cursor:\r\n        cursor.execute(\"PRAGMA table_info(review_line)\")\r\n        columns = tuple(\r\n            row[1]\r\n            for row in sorted(cursor.fetchall(), key=lambda row: row[-1])\r\n            if row[-1]\r\n        )\r\n    assert columns == (\"item_id\", \"sequence\"), columns\r\n    print(columns)\r\n\r\n\r\nif __name__ == \"__main__\":\r\n    main()\r\n}}}",
+        "status": "new",
+        "resolution": "",
+        "created_at": "Dec 4, 2026, 11:16:38 AM",
+        "updated_at": "Dec 4, 2026, 11:16:38 AM",
+        "reporter": "Arnav Panicker",
+        "owner": "",
+        "component": "Migrations",
+        "priority": "Low",
+        "severity": "Low",
+        "triage_stage": "Unreviewed",
+        "labels": [
+          "Unreviewed"
+        ],
+        "url": "https://code.djangoproject.com/ticket/37570",
+        "pr_url": null,
+        "pr_status": null,
+        "raw_data": {
+          "id": "37570",
+          "Summary": "SQLite crashes when renaming a foreign key in a composite primary key without squashing",
+          "Type": "Bug",
+          "Status": "new",
+          "Component": "Migrations",
+          "Severity": "Low",
+          "Resolution": "",
+          "Created": "Dec 4, 2026, 11:16:38 AM",
+          "Modified": "Dec 4, 2026, 11:16:38 AM",
+          "Reporter": "Arnav Panicker",
+          "Owner": "",
+          "Triage Stage": "Unreviewed",
+          "Has patch": "0",
+          "Needs tests": "0",
+          "Needs documentation": "0",
+          "UI/UX": "0",
+          "Description": "On Django main 936ffb0 with SQLite, create a Product model and a Line model with a product ForeignKey, an integer sequence, and pk = models.CompositePrimaryKey(\"product_id\", \"sequence\"). Apply the initial migration. Rename product to item, update the key to (\"item_id\", \"sequence\"), and generate the rename migration (answer yes to the rename prompt). Apply it without squashing.\r\n\r\nThe generated RenameField runs before AlterField and raises FieldDoesNotExist: NewLine has no field named 'product_id'. Expected: the migration succeeds and the SQLite primary key columns are item_id and sequence, in that order. Related optimizer ticket: #37516.\r\n\r\nOpenAI Codex assisted with reproduction and drafting this report.\r\n\r\nStandalone reproducer (requires Django and uses an in-memory SQLite database):\r\n{{{#!python\r\n\"\"\"Generate and apply a foreign-key rename in an in-memory SQLite database.\"\"\"\r\n\r\nimport django\r\nfrom django.conf import settings\r\nfrom django.db import connection, migrations, models\r\nfrom django.db.migrations.autodetector import MigrationAutodetector\r\nfrom django.db.migrations.questioner import MigrationQuestioner\r\nfrom django.db.migrations.state import ProjectState\r\n\r\n\r\ndef initial_operations(fk):\r\n    return [\r\n        migrations.CreateModel(\"Product\", [(\"id\", models.AutoField(primary_key=True))]),\r\n        migrations.CreateModel(\r\n            \"Line\",\r\n            [\r\n                (\"pk\", models.CompositePrimaryKey(fk + \"_id\", \"sequence\")),\r\n                (fk, models.ForeignKey(\"review.Product\", on_delete=models.CASCADE)),\r\n                (\"sequence\", models.IntegerField()),\r\n            ],\r\n        ),\r\n    ]\r\n\r\n\r\ndef main():\r\n    settings.configure(\r\n        DATABASES={\r\n            \"default\": {\"ENGINE\": \"django.db.backends.sqlite3\", \"NAME\": \":memory:\"}\r\n        },\r\n        INSTALLED_APPS=[],\r\n    )\r\n    django.setup()\r\n    before = ProjectState()\r\n    after = ProjectState()\r\n    for state, field_name in [(before, \"product\"), (after, \"item\")]:\r\n        for operation in initial_operations(field_name):\r\n            operation.state_forwards(\"review\", state)\r\n    detector = MigrationAutodetector(\r\n        before, after, MigrationQuestioner({\"ask_rename\": True})\r\n    )\r\n    changes = detector._detect_changes()[\"review\"]\r\n    for migration in changes:\r\n        print([op.describe() for op in migration.operations], flush=True)\r\n\r\n    initial = migrations.Migration(\"initial\", \"review\")\r\n    initial.operations = initial_operations(\"product\")\r\n    with connection.schema_editor() as editor:\r\n        state = initial.apply(ProjectState(), editor)\r\n        for migration in changes:\r\n            state = migration.apply(state, editor)\r\n    with connection.cursor() as cursor:\r\n        cursor.execute(\"PRAGMA table_info(review_line)\")\r\n        columns = tuple(\r\n            row[1]\r\n            for row in sorted(cursor.fetchall(), key=lambda row: row[-1])\r\n            if row[-1]\r\n        )\r\n    assert columns == (\"item_id\", \"sequence\"), columns\r\n    print(columns)\r\n\r\n\r\nif __name__ == \"__main__\":\r\n    main()\r\n}}}"
         }
       }
     }
