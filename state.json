@@ -1,7 +1,7 @@
 {
   "sources": {
     "django": {
-      "last_seen_id": 37570
+      "last_seen_id": 37571
     }
   },
   "tracked": {
@@ -4824,6 +4824,56 @@
           "Needs documentation": "0",
           "UI/UX": "0",
           "Description": "On Django main 936ffb0 with SQLite, create a Product model and a Line model with a product ForeignKey, an integer sequence, and pk = models.CompositePrimaryKey(\"product_id\", \"sequence\"). Apply the initial migration. Rename product to item, update the key to (\"item_id\", \"sequence\"), and generate the rename migration (answer yes to the rename prompt). Apply it without squashing.\r\n\r\nThe generated RenameField runs before AlterField and raises FieldDoesNotExist: NewLine has no field named 'product_id'. Expected: the migration succeeds and the SQLite primary key columns are item_id and sequence, in that order. Related optimizer ticket: #37516.\r\n\r\nOpenAI Codex assisted with reproduction and drafting this report.\r\n\r\nStandalone reproducer (requires Django and uses an in-memory SQLite database):\r\n{{{#!python\r\n\"\"\"Generate and apply a foreign-key rename in an in-memory SQLite database.\"\"\"\r\n\r\nimport django\r\nfrom django.conf import settings\r\nfrom django.db import connection, migrations, models\r\nfrom django.db.migrations.autodetector import MigrationAutodetector\r\nfrom django.db.migrations.questioner import MigrationQuestioner\r\nfrom django.db.migrations.state import ProjectState\r\n\r\n\r\ndef initial_operations(fk):\r\n    return [\r\n        migrations.CreateModel(\"Product\", [(\"id\", models.AutoField(primary_key=True))]),\r\n        migrations.CreateModel(\r\n            \"Line\",\r\n            [\r\n                (\"pk\", models.CompositePrimaryKey(fk + \"_id\", \"sequence\")),\r\n                (fk, models.ForeignKey(\"review.Product\", on_delete=models.CASCADE)),\r\n                (\"sequence\", models.IntegerField()),\r\n            ],\r\n        ),\r\n    ]\r\n\r\n\r\ndef main():\r\n    settings.configure(\r\n        DATABASES={\r\n            \"default\": {\"ENGINE\": \"django.db.backends.sqlite3\", \"NAME\": \":memory:\"}\r\n        },\r\n        INSTALLED_APPS=[],\r\n    )\r\n    django.setup()\r\n    before = ProjectState()\r\n    after = ProjectState()\r\n    for state, field_name in [(before, \"product\"), (after, \"item\")]:\r\n        for operation in initial_operations(field_name):\r\n            operation.state_forwards(\"review\", state)\r\n    detector = MigrationAutodetector(\r\n        before, after, MigrationQuestioner({\"ask_rename\": True})\r\n    )\r\n    changes = detector._detect_changes()[\"review\"]\r\n    for migration in changes:\r\n        print([op.describe() for op in migration.operations], flush=True)\r\n\r\n    initial = migrations.Migration(\"initial\", \"review\")\r\n    initial.operations = initial_operations(\"product\")\r\n    with connection.schema_editor() as editor:\r\n        state = initial.apply(ProjectState(), editor)\r\n        for migration in changes:\r\n            state = migration.apply(state, editor)\r\n    with connection.cursor() as cursor:\r\n        cursor.execute(\"PRAGMA table_info(review_line)\")\r\n        columns = tuple(\r\n            row[1]\r\n            for row in sorted(cursor.fetchall(), key=lambda row: row[-1])\r\n            if row[-1]\r\n        )\r\n    assert columns == (\"item_id\", \"sequence\"), columns\r\n    print(columns)\r\n\r\n\r\nif __name__ == \"__main__\":\r\n    main()\r\n}}}"
+        }
+      }
+    },
+    "django:37571": {
+      "source": "django",
+      "ticket_id": 37571,
+      "watcher_issue_number": 231,
+      "status": "new",
+      "notification_comment_created": true,
+      "last_checked": "2026-12-05T09:20:07.786892+00:00",
+      "last_updated": "2026-12-05T09:20:07.786892+00:00",
+      "ticket_data": {
+        "id": 37571,
+        "source_id": "django",
+        "title": "backport.sh handles missing and empty commit arguments inconsistently",
+        "description": "From the repository root on Django's main branch, run:\r\n\r\n{{{#!sh\r\nbash scripts/backport.sh\r\necho $?\r\nbash scripts/backport.sh \"\"\r\necho $?\r\n}}}\r\n\r\nWith no argument, the script reports an unbound variable before printing\r\nthe usage message. With an empty argument, it prints the usage message\r\nbut exits with status 0.\r\n\r\nIn both cases, the script should print the usage message to stderr and\r\nexit with status 1.\r\n\r\nProposed patch: https://github.com/django/django/pull/22393",
+        "status": "new",
+        "resolution": "",
+        "created_at": "Dec 5, 2026, 12:59:31 AM",
+        "updated_at": "Dec 5, 2026, 12:59:31 AM",
+        "reporter": "gztong666",
+        "owner": "",
+        "component": "Uncategorized",
+        "priority": "Low",
+        "severity": "Low",
+        "triage_stage": "Unreviewed",
+        "labels": [
+          "Unreviewed"
+        ],
+        "url": "https://code.djangoproject.com/ticket/37571",
+        "pr_url": "https://github.com/django/django/pull/22393",
+        "pr_status": "closed",
+        "raw_data": {
+          "id": "37571",
+          "Summary": "backport.sh handles missing and empty commit arguments inconsistently",
+          "Type": "Bug",
+          "Status": "new",
+          "Component": "Uncategorized",
+          "Severity": "Low",
+          "Resolution": "",
+          "Created": "Dec 5, 2026, 12:59:31 AM",
+          "Modified": "Dec 5, 2026, 12:59:31 AM",
+          "Reporter": "gztong666",
+          "Owner": "",
+          "Triage Stage": "Unreviewed",
+          "Has patch": "0",
+          "Needs tests": "0",
+          "Needs documentation": "0",
+          "UI/UX": "0",
+          "Description": "From the repository root on Django's main branch, run:\r\n\r\n{{{#!sh\r\nbash scripts/backport.sh\r\necho $?\r\nbash scripts/backport.sh \"\"\r\necho $?\r\n}}}\r\n\r\nWith no argument, the script reports an unbound variable before printing\r\nthe usage message. With an empty argument, it prints the usage message\r\nbut exits with status 0.\r\n\r\nIn both cases, the script should print the usage message to stderr and\r\nexit with status 1.\r\n\r\nProposed patch: https://github.com/django/django/pull/22393"
         }
       }
     }
