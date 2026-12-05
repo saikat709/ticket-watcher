@@ -1,7 +1,7 @@
 {
   "sources": {
     "django": {
-      "last_seen_id": 37571
+      "last_seen_id": 37574
     }
   },
   "tracked": {
@@ -4874,6 +4874,156 @@
           "Needs documentation": "0",
           "UI/UX": "0",
           "Description": "From the repository root on Django's main branch, run:\r\n\r\n{{{#!sh\r\nbash scripts/backport.sh\r\necho $?\r\nbash scripts/backport.sh \"\"\r\necho $?\r\n}}}\r\n\r\nWith no argument, the script reports an unbound variable before printing\r\nthe usage message. With an empty argument, it prints the usage message\r\nbut exits with status 0.\r\n\r\nIn both cases, the script should print the usage message to stderr and\r\nexit with status 1.\r\n\r\nProposed patch: https://github.com/django/django/pull/22393"
+        }
+      }
+    },
+    "django:37572": {
+      "source": "django",
+      "ticket_id": 37572,
+      "watcher_issue_number": 232,
+      "status": "assigned",
+      "notification_comment_created": true,
+      "last_checked": "2026-12-05T18:14:59.875330+00:00",
+      "last_updated": "2026-12-05T18:14:59.875330+00:00",
+      "ticket_data": {
+        "id": 37572,
+        "source_id": "django",
+        "title": "Migration optimizer fails to update self-referential relations when CreateModel absorbs RenameModel",
+        "description": "The migration optimizer fails to update self-referential relationships when a `CreateModel` operation absorbs a subsequent `RenameModel` operation.\r\n\r\nWhen a model contains a self-referential `ForeignKey` or `ManyToManyField` and is subsequently renamed, `CreateModel.reduce()` optimizes the `RenameModel` operation by replacing the model name. However, references inside the model's fields are not updated to reflect the new model name.\r\n\r\nThis can result in an invalid squashed migration that references the old model name.\r\n\r\n**Reproduction**\r\n\r\nConsider the following migration operations:\r\n\r\n{{{\r\noperations = [\r\n    migrations.CreateModel(\r\n        \"Tree\",\r\n        [\r\n            (\"id\", models.AutoField(primary_key=True)),\r\n            (\r\n                \"parent\",\r\n                models.ForeignKey(\r\n                    \"app.Tree\",\r\n                    models.CASCADE,\r\n                    null=True,\r\n                ),\r\n            ),\r\n        ],\r\n    ),\r\n    migrations.RenameModel(\"Tree\", \"Node\"),\r\n]\r\n}}}\r\n\r\nWhen these operations are optimized using `MigrationOptimizer`, the resulting `CreateModel` operation is named `Node`, but the `parent` field still references `app.Tree`.\r\n\r\n**Actual behavior**\r\n\r\nThe optimized operation contains:\r\n\r\n{{{\r\nCreateModel(\r\n    name=\"Node\",\r\n    fields=[\r\n        (\"parent\", models.ForeignKey(\"app.Tree\", ...)),\r\n    ],\r\n)\r\n}}}\r\n\r\nThe reference to `app.Tree` is stale because the model has been renamed to `Node`.\r\n\r\nWhen the original migrations are replaced by the squashed migration and applied to a fresh database, Django can fail with:\r\n\r\n{{{\r\nValueError: Related model 'app.tree' cannot be resolved\r\n}}}\r\n\r\nIt can also cause `makemigrations --check` to detect an unnecessary schema change.\r\n\r\nIf another model later reuses the old name, the stale reference can potentially resolve to an unrelated model instead.\r\n\r\n**Expected behavior**\r\n\r\nWhen `CreateModel.reduce()` absorbs a `RenameModel` operation, all self-referential relationships should be updated to reference the renamed model.\r\n\r\nFor the example above, the optimized operation should contain:\r\n\r\n{{{\r\nCreateModel(\r\n    name=\"Node\",\r\n    fields=[\r\n        (\"parent\", models.ForeignKey(\"app.Node\", ...)),\r\n    ],\r\n)\r\n}}}\r\n\r\nThe optimized and unoptimized migration sequences should produce equivalent project states.\r\n\r\n**Additional affected cases**\r\n\r\nThe same problem occurs with self-referential `ManyToManyField` relationships.\r\n\r\n**Technical details**\r\n\r\nThe issue is in `django/db/migrations/operations/models.py`, inside `CreateModel.reduce()`.\r\n\r\nThe current implementation handles the rename using:\r\n\r\n{{{\r\nreturn [replace(self, name=operation.new_name)]\r\n}}}\r\n\r\nThis changes the model name without repointing relationships inside its fields.\r\n\r\nThe normal `RenameModel` operation already handles relationship updates through `ProjectState.rename_model()`, but this behavior is missing when the optimizer absorbs the rename into `CreateModel`.\r\n\r\n**Proposed fix**\r\n\r\nUpdate `CreateModel.reduce()` to identify self-referential field relationships using `field_references()` and repoint their `remote_field.model` and `remote_field.through` references to the new model name before returning the optimized operation.\r\n\r\nThe fields should be cloned before modification to avoid mutating the original migration operation.\r\n\r\n**Regression tests**\r\n\r\nThe following cases should be covered:\r\n\r\n1. A self-referential `ForeignKey` when `CreateModel` absorbs `RenameModel`.\r\n2. A self-referential `ManyToManyField` when `CreateModel` absorbs `RenameModel`.\r\n3. A renamed model whose old name is subsequently reused by another model, ensuring the original relationship does not resolve to the unrelated model.\r\n\r\n**Related ticket**\r\n\r\nTicket #32263 covers a related migration optimizer issue involving references from another model to a renamed model. This report concerns a different case: self-referential relationships within the model being renamed.",
+        "status": "assigned",
+        "resolution": "",
+        "created_at": "Dec 5, 2026, 4:21:16 AM",
+        "updated_at": "Dec 5, 2026, 4:21:44 AM",
+        "reporter": "Patel Namraa",
+        "owner": "Patel Namraa",
+        "component": "Migrations",
+        "priority": "Normal",
+        "severity": "Normal",
+        "triage_stage": "Unreviewed",
+        "labels": [
+          "Unreviewed"
+        ],
+        "url": "https://code.djangoproject.com/ticket/37572",
+        "pr_url": null,
+        "pr_status": null,
+        "raw_data": {
+          "id": "37572",
+          "Summary": "Migration optimizer fails to update self-referential relations when CreateModel absorbs RenameModel",
+          "Type": "Bug",
+          "Status": "assigned",
+          "Component": "Migrations",
+          "Severity": "Normal",
+          "Resolution": "",
+          "Created": "Dec 5, 2026, 4:21:16 AM",
+          "Modified": "Dec 5, 2026, 4:21:44 AM",
+          "Reporter": "Patel Namraa",
+          "Owner": "Patel Namraa",
+          "Triage Stage": "Unreviewed",
+          "Has patch": "0",
+          "Needs tests": "0",
+          "Needs documentation": "0",
+          "UI/UX": "0",
+          "Description": "The migration optimizer fails to update self-referential relationships when a `CreateModel` operation absorbs a subsequent `RenameModel` operation.\r\n\r\nWhen a model contains a self-referential `ForeignKey` or `ManyToManyField` and is subsequently renamed, `CreateModel.reduce()` optimizes the `RenameModel` operation by replacing the model name. However, references inside the model's fields are not updated to reflect the new model name.\r\n\r\nThis can result in an invalid squashed migration that references the old model name.\r\n\r\n**Reproduction**\r\n\r\nConsider the following migration operations:\r\n\r\n{{{\r\noperations = [\r\n    migrations.CreateModel(\r\n        \"Tree\",\r\n        [\r\n            (\"id\", models.AutoField(primary_key=True)),\r\n            (\r\n                \"parent\",\r\n                models.ForeignKey(\r\n                    \"app.Tree\",\r\n                    models.CASCADE,\r\n                    null=True,\r\n                ),\r\n            ),\r\n        ],\r\n    ),\r\n    migrations.RenameModel(\"Tree\", \"Node\"),\r\n]\r\n}}}\r\n\r\nWhen these operations are optimized using `MigrationOptimizer`, the resulting `CreateModel` operation is named `Node`, but the `parent` field still references `app.Tree`.\r\n\r\n**Actual behavior**\r\n\r\nThe optimized operation contains:\r\n\r\n{{{\r\nCreateModel(\r\n    name=\"Node\",\r\n    fields=[\r\n        (\"parent\", models.ForeignKey(\"app.Tree\", ...)),\r\n    ],\r\n)\r\n}}}\r\n\r\nThe reference to `app.Tree` is stale because the model has been renamed to `Node`.\r\n\r\nWhen the original migrations are replaced by the squashed migration and applied to a fresh database, Django can fail with:\r\n\r\n{{{\r\nValueError: Related model 'app.tree' cannot be resolved\r\n}}}\r\n\r\nIt can also cause `makemigrations --check` to detect an unnecessary schema change.\r\n\r\nIf another model later reuses the old name, the stale reference can potentially resolve to an unrelated model instead.\r\n\r\n**Expected behavior**\r\n\r\nWhen `CreateModel.reduce()` absorbs a `RenameModel` operation, all self-referential relationships should be updated to reference the renamed model.\r\n\r\nFor the example above, the optimized operation should contain:\r\n\r\n{{{\r\nCreateModel(\r\n    name=\"Node\",\r\n    fields=[\r\n        (\"parent\", models.ForeignKey(\"app.Node\", ...)),\r\n    ],\r\n)\r\n}}}\r\n\r\nThe optimized and unoptimized migration sequences should produce equivalent project states.\r\n\r\n**Additional affected cases**\r\n\r\nThe same problem occurs with self-referential `ManyToManyField` relationships.\r\n\r\n**Technical details**\r\n\r\nThe issue is in `django/db/migrations/operations/models.py`, inside `CreateModel.reduce()`.\r\n\r\nThe current implementation handles the rename using:\r\n\r\n{{{\r\nreturn [replace(self, name=operation.new_name)]\r\n}}}\r\n\r\nThis changes the model name without repointing relationships inside its fields.\r\n\r\nThe normal `RenameModel` operation already handles relationship updates through `ProjectState.rename_model()`, but this behavior is missing when the optimizer absorbs the rename into `CreateModel`.\r\n\r\n**Proposed fix**\r\n\r\nUpdate `CreateModel.reduce()` to identify self-referential field relationships using `field_references()` and repoint their `remote_field.model` and `remote_field.through` references to the new model name before returning the optimized operation.\r\n\r\nThe fields should be cloned before modification to avoid mutating the original migration operation.\r\n\r\n**Regression tests**\r\n\r\nThe following cases should be covered:\r\n\r\n1. A self-referential `ForeignKey` when `CreateModel` absorbs `RenameModel`.\r\n2. A self-referential `ManyToManyField` when `CreateModel` absorbs `RenameModel`.\r\n3. A renamed model whose old name is subsequently reused by another model, ensuring the original relationship does not resolve to the unrelated model.\r\n\r\n**Related ticket**\r\n\r\nTicket #32263 covers a related migration optimizer issue involving references from another model to a renamed model. This report concerns a different case: self-referential relationships within the model being renamed."
+        }
+      }
+    },
+    "django:37573": {
+      "source": "django",
+      "ticket_id": 37573,
+      "watcher_issue_number": 233,
+      "status": "assigned",
+      "notification_comment_created": true,
+      "last_checked": "2026-12-05T18:15:01.384239+00:00",
+      "last_updated": "2026-12-05T18:15:01.384239+00:00",
+      "ticket_data": {
+        "id": 37573,
+        "source_id": "django",
+        "title": "makemigrations generates unappliable AlterField operations for changed GeneratedFields",
+        "description": "When an existing `GeneratedField` is modified, `makemigrations` generates an `AlterField` operation. However, applying the resulting migration with `migrate` raises a `ValueError` because modifying generated fields through `AlterField` is not supported.\r\n\r\nThis means that `makemigrations` can generate a migration that cannot be applied without manually editing the migration file.\r\n\r\nFor example, consider the following model:\r\n\r\n{{{\r\nfrom django.db import models\r\nfrom django.db.models.functions import Upper\r\n\r\nclass Author(models.Model):\r\n    name = models.CharField(max_length=20)\r\n    upper_name = models.GeneratedField(\r\n        expression=Upper(\"name\"),\r\n        output_field=models.CharField(),\r\n        db_persist=True,\r\n    )\r\n}}}\r\n\r\nNow change the generated field expression:\r\n\r\n{{{\r\nupper_name = models.GeneratedField(\r\n    expression=Lower(\"name\"),\r\n    output_field=models.CharField(),\r\n    db_persist=True,\r\n)\r\n}}}\r\n\r\nRunning `makemigrations` generates an `AlterField` operation for `upper_name`.\r\n\r\nHowever, running `migrate` fails with:\r\n\r\n{{{\r\nValueError: Modifying GeneratedFields is not supported.\r\n}}}\r\n\r\nThe same problem occurs when changing other database-relevant attributes of a generated field, such as `output_field` or `db_persist`, and when converting a regular field into a generated field or vice versa.\r\n\r\nA workaround is to manually replace the generated `AlterField` operation with a `RemoveField` followed by an `AddField`, using the new field definition.\r\n\r\n**Expected behavior**\r\n\r\nSince generated fields cannot be modified using `AlterField`, the migration autodetector should generate a `RemoveField` followed by an `AddField` when a generated field is created, removed, or its database definition changes in a way that cannot be handled by `AlterField`.\r\n\r\nChanges that do not require recreating the generated column, such as changes to non-database attributes, should continue to use `AlterField` where appropriate.\r\n\r\n**Proposed approach**\r\n\r\nThe migration autodetector could detect changes to the generated-field definition and use the existing `RemoveField` and `AddField` generation mechanisms instead of generating an unsupported `AlterField` operation.\r\n\r\nThis would allow the generated column to be dropped and recreated with its updated definition, without requiring users to manually edit migration files.\r\n\r\nThe approach would also preserve the existing restriction that generated fields cannot be modified directly through `AlterField`, while making the migration autodetector generate operations that can actually be applied.",
+        "status": "assigned",
+        "resolution": "",
+        "created_at": "Dec 5, 2026, 5:10:36 AM",
+        "updated_at": "Dec 5, 2026, 5:10:36 AM",
+        "reporter": "Patel Namraa",
+        "owner": "Patel Namraa",
+        "component": "Migrations",
+        "priority": "Normal",
+        "severity": "Normal",
+        "triage_stage": "Unreviewed",
+        "labels": [
+          "Unreviewed"
+        ],
+        "url": "https://code.djangoproject.com/ticket/37573",
+        "pr_url": null,
+        "pr_status": null,
+        "raw_data": {
+          "id": "37573",
+          "Summary": "makemigrations generates unappliable AlterField operations for changed GeneratedFields",
+          "Type": "Bug",
+          "Status": "assigned",
+          "Component": "Migrations",
+          "Severity": "Normal",
+          "Resolution": "",
+          "Created": "Dec 5, 2026, 5:10:36 AM",
+          "Modified": "Dec 5, 2026, 5:10:36 AM",
+          "Reporter": "Patel Namraa",
+          "Owner": "Patel Namraa",
+          "Triage Stage": "Unreviewed",
+          "Has patch": "0",
+          "Needs tests": "0",
+          "Needs documentation": "0",
+          "UI/UX": "0",
+          "Description": "When an existing `GeneratedField` is modified, `makemigrations` generates an `AlterField` operation. However, applying the resulting migration with `migrate` raises a `ValueError` because modifying generated fields through `AlterField` is not supported.\r\n\r\nThis means that `makemigrations` can generate a migration that cannot be applied without manually editing the migration file.\r\n\r\nFor example, consider the following model:\r\n\r\n{{{\r\nfrom django.db import models\r\nfrom django.db.models.functions import Upper\r\n\r\nclass Author(models.Model):\r\n    name = models.CharField(max_length=20)\r\n    upper_name = models.GeneratedField(\r\n        expression=Upper(\"name\"),\r\n        output_field=models.CharField(),\r\n        db_persist=True,\r\n    )\r\n}}}\r\n\r\nNow change the generated field expression:\r\n\r\n{{{\r\nupper_name = models.GeneratedField(\r\n    expression=Lower(\"name\"),\r\n    output_field=models.CharField(),\r\n    db_persist=True,\r\n)\r\n}}}\r\n\r\nRunning `makemigrations` generates an `AlterField` operation for `upper_name`.\r\n\r\nHowever, running `migrate` fails with:\r\n\r\n{{{\r\nValueError: Modifying GeneratedFields is not supported.\r\n}}}\r\n\r\nThe same problem occurs when changing other database-relevant attributes of a generated field, such as `output_field` or `db_persist`, and when converting a regular field into a generated field or vice versa.\r\n\r\nA workaround is to manually replace the generated `AlterField` operation with a `RemoveField` followed by an `AddField`, using the new field definition.\r\n\r\n**Expected behavior**\r\n\r\nSince generated fields cannot be modified using `AlterField`, the migration autodetector should generate a `RemoveField` followed by an `AddField` when a generated field is created, removed, or its database definition changes in a way that cannot be handled by `AlterField`.\r\n\r\nChanges that do not require recreating the generated column, such as changes to non-database attributes, should continue to use `AlterField` where appropriate.\r\n\r\n**Proposed approach**\r\n\r\nThe migration autodetector could detect changes to the generated-field definition and use the existing `RemoveField` and `AddField` generation mechanisms instead of generating an unsupported `AlterField` operation.\r\n\r\nThis would allow the generated column to be dropped and recreated with its updated definition, without requiring users to manually edit migration files.\r\n\r\nThe approach would also preserve the existing restriction that generated fields cannot be modified directly through `AlterField`, while making the migration autodetector generate operations that can actually be applied."
+        }
+      }
+    },
+    "django:37574": {
+      "source": "django",
+      "ticket_id": 37574,
+      "watcher_issue_number": 234,
+      "status": "assigned",
+      "notification_comment_created": true,
+      "last_checked": "2026-12-05T18:15:02.931884+00:00",
+      "last_updated": "2026-12-05T18:15:02.931884+00:00",
+      "ticket_data": {
+        "id": 37574,
+        "source_id": "django",
+        "title": "Management commands with requires_settings = False crash when DJANGO_SETTINGS_MODULE's package is missing",
+        "description": "#32915 (537c6df3e6) added BaseCommand.requires_settings, new in 6.2. The docs say: \"if False, any ImportError from a missing settings module is suppressed\". startproject, startapp, shell and makemessages set it to False.\r\n\r\nThis doesn't work when DJANGO_SETTINGS_MODULE names a module inside a package that doesn't exist, which is the usual \"mysite.settings\" form:\r\n\r\n{{{\r\n$ DJANGO_SETTINGS_MODULE=nosuchpkg.settings django-admin startproject demo\r\nTraceback (most recent call last):\r\n  ...\r\nModuleNotFoundError: No module named 'nosuchpkg'\r\n}}}\r\n\r\nNo project is created. A stale DJANGO_SETTINGS_MODULE exported in the shell from another project is enough to trigger it. With a top-level name the same command works:\r\n\r\n{{{\r\n$ DJANGO_SETTINGS_MODULE=nosuchsettings django-admin startproject demo2\r\n$ ls -d demo2\r\ndemo2\r\n}}}\r\n\r\nBefore 537c6df3e6, the dotted form worked too: startproject created the project, and django-admin version printed the version (now it crashes the same way).\r\n\r\nCause: requires_settings = False only suppresses ImproperlyConfigured. ManagementUtility.execute() stores it in settings_exception, and fetch_command() ignores it for these commands. 537c6df3e6 removed the \"except ImportError\" from execute(), and made Settings.__init__() convert the ImportError into ImproperlyConfigured only when exc.name == self.SETTINGS_MODULE. When the package is missing, exc.name is the package (\"nosuchpkg\"), not \"nosuchpkg.settings\", so the ModuleNotFoundError escapes execute() before the command is even looked up. The tests from #32915 only use top-level module names (bad_settings, fake_settings_module), so they don't cover this case.\r\n\r\nSuggested fix: also treat it as a missing settings module when exc.name is one of the settings module's parent packages:\r\n\r\n{{{#!python\r\nif exc.name and f\"{self.SETTINGS_MODULE}.\".startswith(f\"{exc.name}.\"):\r\n}}}\r\n\r\nThe ImproperlyConfigured is then suppressed for requires_settings = False commands as documented. An ImportError raised inside a settings module that does exist (e.g. it imports a missing dependency) is still re-raised, as #32915 intended. I have regression tests for settings_tests and admin_scripts. They fail on main and pass with this change, and I can open a PR if the ticket is accepted.",
+        "status": "assigned",
+        "resolution": "",
+        "created_at": "Dec 5, 2026, 10:37:05 AM",
+        "updated_at": "Dec 5, 2026, 10:37:05 AM",
+        "reporter": "Konstantinos Giannopoulos",
+        "owner": "Konstantinos Giannopoulos",
+        "component": "Core (Management commands)",
+        "priority": "Release blocker",
+        "severity": "Release blocker",
+        "triage_stage": "Unreviewed",
+        "labels": [
+          "Unreviewed"
+        ],
+        "url": "https://code.djangoproject.com/ticket/37574",
+        "pr_url": null,
+        "pr_status": null,
+        "raw_data": {
+          "id": "37574",
+          "Summary": "Management commands with requires_settings = False crash when DJANGO_SETTINGS_MODULE's package is missing",
+          "Type": "Bug",
+          "Status": "assigned",
+          "Component": "Core (Management commands)",
+          "Severity": "Release blocker",
+          "Resolution": "",
+          "Created": "Dec 5, 2026, 10:37:05 AM",
+          "Modified": "Dec 5, 2026, 10:37:05 AM",
+          "Reporter": "Konstantinos Giannopoulos",
+          "Owner": "Konstantinos Giannopoulos",
+          "Triage Stage": "Unreviewed",
+          "Has patch": "0",
+          "Needs tests": "0",
+          "Needs documentation": "0",
+          "UI/UX": "0",
+          "Description": "#32915 (537c6df3e6) added BaseCommand.requires_settings, new in 6.2. The docs say: \"if False, any ImportError from a missing settings module is suppressed\". startproject, startapp, shell and makemessages set it to False.\r\n\r\nThis doesn't work when DJANGO_SETTINGS_MODULE names a module inside a package that doesn't exist, which is the usual \"mysite.settings\" form:\r\n\r\n{{{\r\n$ DJANGO_SETTINGS_MODULE=nosuchpkg.settings django-admin startproject demo\r\nTraceback (most recent call last):\r\n  ...\r\nModuleNotFoundError: No module named 'nosuchpkg'\r\n}}}\r\n\r\nNo project is created. A stale DJANGO_SETTINGS_MODULE exported in the shell from another project is enough to trigger it. With a top-level name the same command works:\r\n\r\n{{{\r\n$ DJANGO_SETTINGS_MODULE=nosuchsettings django-admin startproject demo2\r\n$ ls -d demo2\r\ndemo2\r\n}}}\r\n\r\nBefore 537c6df3e6, the dotted form worked too: startproject created the project, and django-admin version printed the version (now it crashes the same way).\r\n\r\nCause: requires_settings = False only suppresses ImproperlyConfigured. ManagementUtility.execute() stores it in settings_exception, and fetch_command() ignores it for these commands. 537c6df3e6 removed the \"except ImportError\" from execute(), and made Settings.__init__() convert the ImportError into ImproperlyConfigured only when exc.name == self.SETTINGS_MODULE. When the package is missing, exc.name is the package (\"nosuchpkg\"), not \"nosuchpkg.settings\", so the ModuleNotFoundError escapes execute() before the command is even looked up. The tests from #32915 only use top-level module names (bad_settings, fake_settings_module), so they don't cover this case.\r\n\r\nSuggested fix: also treat it as a missing settings module when exc.name is one of the settings module's parent packages:\r\n\r\n{{{#!python\r\nif exc.name and f\"{self.SETTINGS_MODULE}.\".startswith(f\"{exc.name}.\"):\r\n}}}\r\n\r\nThe ImproperlyConfigured is then suppressed for requires_settings = False commands as documented. An ImportError raised inside a settings module that does exist (e.g. it imports a missing dependency) is still re-raised, as #32915 intended. I have regression tests for settings_tests and admin_scripts. They fail on main and pass with this change, and I can open a PR if the ticket is accepted."
         }
       }
     }
