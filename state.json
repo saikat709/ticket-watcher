@@ -1,7 +1,7 @@
 {
   "sources": {
     "django": {
-      "last_seen_id": 37578
+      "last_seen_id": 37580
     }
   },
   "tracked": {
@@ -5224,6 +5224,107 @@
           "Needs documentation": "0",
           "UI/UX": "0",
           "Description": "i reproduced this on django main at commit 6627fe5101. Starting from jan 29, 2024 timesince() reports \u201c1 month, 2 weeks\u201d on both March 13 and March 14.\r\n\r\n{{{\r\n#!python\r\nfrom datetime import date\r\nfrom django.conf import settings\r\nfrom django.utils.timesince import timesince\r\n\r\nsettings.configure(USE_I18N=False)\r\nstart = date(2024, 1, 29)\r\nprint(timesince(start, date(2024, 3, 13)))  # 1 month, 2 weeks\r\nprint(timesince(start, date(2024, 3, 14)))  # 1 month, 2 weeks\r\n}}}\r\n\r\ni expected \"1 month, 1 week\" on march 13. One calendar month after jan 29 is feb 29. From there, March 13 is only 13 days . March 14 is the first date that reaches two full weeks.\r\n\r\nTwo earlier PRs proposed a fix for this and were closed: [https://github.com/django/django/pull/20868 PR 20868] and [https://github.com/django/django/pull/20870 PR 20870].\r\n\r\nI\u2019d be happy to write a regression test for the March 13/14 boundary and submit a patch if this ticket is accepted."
+        }
+      }
+    },
+    "django:37579": {
+      "source": "django",
+      "ticket_id": 37579,
+      "watcher_issue_number": 239,
+      "status": "assigned",
+      "notification_comment_created": true,
+      "last_checked": "2026-12-06T16:40:36.127483+00:00",
+      "last_updated": "2026-12-06T16:40:36.127483+00:00",
+      "ticket_data": {
+        "id": 37579,
+        "source_id": "django",
+        "title": "numberformat.format() raises InvalidOperation for Decimal(\"NaN\") with decimal_pos",
+        "description": "`django.utils.numberformat.format()` checks `if not number.is_finite():` *after* comparing `abs(number) < cutoff` when `decimal_pos` is provided. Comparing `Decimal(\"NaN\")` against `cutoff` raises `decimal.InvalidOperation`.\r\n\r\nMinimal reproduction:\r\n{{{\r\nfrom decimal import Decimal\r\nfrom django.conf import settings\r\nfrom django.utils.numberformat import format as nformat\r\n\r\nsettings.configure(USE_I18N=False, USE_THOUSAND_SEPARATOR=False)\r\nnformat(Decimal(\"NaN\"), \".\", decimal_pos=2)\r\n}}}\r\n\r\nTraceback:\r\n{{{\r\n  File \"django/utils/numberformat.py\", line 48, in format\r\n    if abs(number) < cutoff:\r\ndecimal.InvalidOperation: [<class 'decimal.InvalidOperation'>]\r\n}}}\r\n\r\nExpected behavior:\r\n`if not number.is_finite():` should be checked before the `decimal_pos` cutoff comparison so `Decimal(\"NaN\")` returns `\"NaN\"` (matching `decimal_pos=None`).",
+        "status": "assigned",
+        "resolution": "",
+        "created_at": "Dec 6, 2026, 4:13:39 AM",
+        "updated_at": "Dec 6, 2026, 4:22:12 AM",
+        "reporter": "Shakil Ur Rehman",
+        "owner": "Shakil Ur Rehman",
+        "component": "Utilities",
+        "priority": "Normal",
+        "severity": "Normal",
+        "triage_stage": "Unreviewed",
+        "labels": [
+          "Unreviewed",
+          "has-patch"
+        ],
+        "url": "https://code.djangoproject.com/ticket/37579",
+        "pr_url": null,
+        "pr_status": null,
+        "raw_data": {
+          "id": "37579",
+          "Summary": "numberformat.format() raises InvalidOperation for Decimal(\"NaN\") with decimal_pos",
+          "Type": "Bug",
+          "Status": "assigned",
+          "Component": "Utilities",
+          "Severity": "Normal",
+          "Resolution": "",
+          "Created": "Dec 6, 2026, 4:13:39 AM",
+          "Modified": "Dec 6, 2026, 4:22:12 AM",
+          "Reporter": "Shakil Ur Rehman",
+          "Owner": "Shakil Ur Rehman",
+          "Triage Stage": "Unreviewed",
+          "Has patch": "1",
+          "Needs tests": "0",
+          "Needs documentation": "0",
+          "UI/UX": "0",
+          "Description": "`django.utils.numberformat.format()` checks `if not number.is_finite():` *after* comparing `abs(number) < cutoff` when `decimal_pos` is provided. Comparing `Decimal(\"NaN\")` against `cutoff` raises `decimal.InvalidOperation`.\r\n\r\nMinimal reproduction:\r\n{{{\r\nfrom decimal import Decimal\r\nfrom django.conf import settings\r\nfrom django.utils.numberformat import format as nformat\r\n\r\nsettings.configure(USE_I18N=False, USE_THOUSAND_SEPARATOR=False)\r\nnformat(Decimal(\"NaN\"), \".\", decimal_pos=2)\r\n}}}\r\n\r\nTraceback:\r\n{{{\r\n  File \"django/utils/numberformat.py\", line 48, in format\r\n    if abs(number) < cutoff:\r\ndecimal.InvalidOperation: [<class 'decimal.InvalidOperation'>]\r\n}}}\r\n\r\nExpected behavior:\r\n`if not number.is_finite():` should be checked before the `decimal_pos` cutoff comparison so `Decimal(\"NaN\")` returns `\"NaN\"` (matching `decimal_pos=None`)."
+        }
+      }
+    },
+    "django:37580": {
+      "source": "django",
+      "ticket_id": 37580,
+      "watcher_issue_number": 240,
+      "status": "new",
+      "notification_comment_created": true,
+      "last_checked": "2026-12-06T16:40:38.195943+00:00",
+      "last_updated": "2026-12-06T16:40:38.195943+00:00",
+      "ticket_data": {
+        "id": 37580,
+        "source_id": "django",
+        "title": "Clarify phrasing of \"only Django core commands are listed\" note",
+        "description": "When settings can't be loaded, `django-admin help` shows:\r\n\r\n{{{\r\nNote that only Django core commands are listed as settings are not properly configured (error: Requested setting INSTALLED_APPS, but settings are not configured. You must either define the environment variable DJANGO_SETTINGS_MODULE or call settings.configure() before accessing settings.).\r\n}}}\r\n\r\n\"listed as settings\" reads as a single phrase, so the reader must backtrack to realise \"as\" means \"because\". The parenthetical also produces doubled punctuation (`settings.).`), since the inner error ends with its own full stop. I propose changing the phrasing to something like:\r\n\r\n{{{\r\nNote that only Django core commands are listed because settings are not properly configured: [err]\r\n}}}\r\n\r\nThis is possibly out of scope, but the message as a whole is hard to follow. I imagine running `django-admin help` is a common case for newcomers, in which case the error is a false alarm. It could be a warning suggesting either creating a project with something like `django-admin startproject`, or running their `manage.py`.",
+        "status": "new",
+        "resolution": "",
+        "created_at": "Dec 6, 2026, 7:58:41 AM",
+        "updated_at": "Dec 6, 2026, 7:58:41 AM",
+        "reporter": "Valgar\u00f0ur",
+        "owner": "",
+        "component": "Core (Management commands)",
+        "priority": "Low",
+        "severity": "Low",
+        "triage_stage": "Unreviewed",
+        "labels": [
+          "Unreviewed"
+        ],
+        "url": "https://code.djangoproject.com/ticket/37580",
+        "pr_url": null,
+        "pr_status": null,
+        "raw_data": {
+          "id": "37580",
+          "Summary": "Clarify phrasing of \"only Django core commands are listed\" note",
+          "Type": "Cleanup/optimization",
+          "Status": "new",
+          "Component": "Core (Management commands)",
+          "Severity": "Low",
+          "Resolution": "",
+          "Created": "Dec 6, 2026, 7:58:41 AM",
+          "Modified": "Dec 6, 2026, 7:58:41 AM",
+          "Reporter": "Valgar\u00f0ur",
+          "Owner": "",
+          "Triage Stage": "Unreviewed",
+          "Has patch": "0",
+          "Needs tests": "0",
+          "Needs documentation": "0",
+          "UI/UX": "0",
+          "Description": "When settings can't be loaded, `django-admin help` shows:\r\n\r\n{{{\r\nNote that only Django core commands are listed as settings are not properly configured (error: Requested setting INSTALLED_APPS, but settings are not configured. You must either define the environment variable DJANGO_SETTINGS_MODULE or call settings.configure() before accessing settings.).\r\n}}}\r\n\r\n\"listed as settings\" reads as a single phrase, so the reader must backtrack to realise \"as\" means \"because\". The parenthetical also produces doubled punctuation (`settings.).`), since the inner error ends with its own full stop. I propose changing the phrasing to something like:\r\n\r\n{{{\r\nNote that only Django core commands are listed because settings are not properly configured: [err]\r\n}}}\r\n\r\nThis is possibly out of scope, but the message as a whole is hard to follow. I imagine running `django-admin help` is a common case for newcomers, in which case the error is a false alarm. It could be a warning suggesting either creating a project with something like `django-admin startproject`, or running their `manage.py`."
         }
       }
     }
