@@ -1,7 +1,7 @@
 {
   "sources": {
     "django": {
-      "last_seen_id": 37574
+      "last_seen_id": 37575
     }
   },
   "tracked": {
@@ -5024,6 +5024,56 @@
           "Needs documentation": "0",
           "UI/UX": "0",
           "Description": "#32915 (537c6df3e6) added BaseCommand.requires_settings, new in 6.2. The docs say: \"if False, any ImportError from a missing settings module is suppressed\". startproject, startapp, shell and makemessages set it to False.\r\n\r\nThis doesn't work when DJANGO_SETTINGS_MODULE names a module inside a package that doesn't exist, which is the usual \"mysite.settings\" form:\r\n\r\n{{{\r\n$ DJANGO_SETTINGS_MODULE=nosuchpkg.settings django-admin startproject demo\r\nTraceback (most recent call last):\r\n  ...\r\nModuleNotFoundError: No module named 'nosuchpkg'\r\n}}}\r\n\r\nNo project is created. A stale DJANGO_SETTINGS_MODULE exported in the shell from another project is enough to trigger it. With a top-level name the same command works:\r\n\r\n{{{\r\n$ DJANGO_SETTINGS_MODULE=nosuchsettings django-admin startproject demo2\r\n$ ls -d demo2\r\ndemo2\r\n}}}\r\n\r\nBefore 537c6df3e6, the dotted form worked too: startproject created the project, and django-admin version printed the version (now it crashes the same way).\r\n\r\nCause: requires_settings = False only suppresses ImproperlyConfigured. ManagementUtility.execute() stores it in settings_exception, and fetch_command() ignores it for these commands. 537c6df3e6 removed the \"except ImportError\" from execute(), and made Settings.__init__() convert the ImportError into ImproperlyConfigured only when exc.name == self.SETTINGS_MODULE. When the package is missing, exc.name is the package (\"nosuchpkg\"), not \"nosuchpkg.settings\", so the ModuleNotFoundError escapes execute() before the command is even looked up. The tests from #32915 only use top-level module names (bad_settings, fake_settings_module), so they don't cover this case.\r\n\r\nSuggested fix: also treat it as a missing settings module when exc.name is one of the settings module's parent packages:\r\n\r\n{{{#!python\r\nif exc.name and f\"{self.SETTINGS_MODULE}.\".startswith(f\"{exc.name}.\"):\r\n}}}\r\n\r\nThe ImproperlyConfigured is then suppressed for requires_settings = False commands as documented. An ImportError raised inside a settings module that does exist (e.g. it imports a missing dependency) is still re-raised, as #32915 intended. I have regression tests for settings_tests and admin_scripts. They fail on main and pass with this change, and I can open a PR if the ticket is accepted."
+        }
+      }
+    },
+    "django:37575": {
+      "source": "django",
+      "ticket_id": 37575,
+      "watcher_issue_number": 235,
+      "status": "assigned",
+      "notification_comment_created": true,
+      "last_checked": "2026-12-06T00:20:29.996694+00:00",
+      "last_updated": "2026-12-06T00:20:29.996694+00:00",
+      "ticket_data": {
+        "id": 37575,
+        "source_id": "django",
+        "title": "Improve MigrationAutodetector test coverage and stop it mutating its input states",
+        "description": "As discussed in [https://forum.djangoproject.com/t/improving-migrationautodetector-robustness-tests-and-a-few-targeted-refactors/46573 this forum thread], this ticket collects a set of test additions and small, behaviour-preserving cleanups to `MigrationAutodetector`.\r\n\r\n== Motivation ==\r\n\r\nSeveral recent autodetector regressions came from fixes tested with one model in one app that broke when a second, similar model or app took part in the same `makemigrations` run (#37551, #37552, #37553). For example, the fix for #35359 added `_get_dependencies_for_generated_field()`, which looked at fields added anywhere in the project, causing spurious cross-app dependencies, split migrations, and a `CycleError` when two models in one app added same-named fields. None of the existing `GeneratedField` autodetector tests asserted migration dependencies or changed a second model in the same run.\r\n\r\n== Plan ==\r\n\r\nDelivered as a series of small commits (`Refs #NNNNN -- ...`), tests first, each reviewable on its own:\r\n\r\n 1. Tests (no behaviour change):\r\n   a. Rerun the existing rename / FK / `GeneratedField` / model-dependency scenarios with a look-alike model (same field names) in the same app and in a second app, changing in the same run, and assert the migrations' `dependencies`, not only the operations.\r\n   b. A test helper that applies the generated migrations and compares the resulting database constraints and indexes with the models (round trip).\r\n   c. A check that `MigrationAutodetector` does not modify `from_state` / `to_state`.\r\n 2. Cleanups, each behaviour-preserving and covered by 1:\r\n   a. Stop mutating the input states (e.g. `model_state.options.pop(\"indexes\")` in `generate_created_models()` and `generate_deleted_models()` act on `to_state` / `from_state` model states directly).\r\n   b. Possibly, only if measurements show a benefit: look up operations by model instead of scanning all of them for each dependency, and compute rename comparisons once.\r\n\r\nAny bug the new tests uncover gets its own ticket. I'm happy to work on this.",
+        "status": "assigned",
+        "resolution": "",
+        "created_at": "Dec 5, 2026, 5:28:45 PM",
+        "updated_at": "Dec 5, 2026, 5:28:45 PM",
+        "reporter": "Konstantinos Giannopoulos",
+        "owner": "Konstantinos Giannopoulos",
+        "component": "Migrations",
+        "priority": "Normal",
+        "severity": "Normal",
+        "triage_stage": "Unreviewed",
+        "labels": [
+          "Unreviewed"
+        ],
+        "url": "https://code.djangoproject.com/ticket/37575",
+        "pr_url": null,
+        "pr_status": null,
+        "raw_data": {
+          "id": "37575",
+          "Summary": "Improve MigrationAutodetector test coverage and stop it mutating its input states",
+          "Type": "Cleanup/optimization",
+          "Status": "assigned",
+          "Component": "Migrations",
+          "Severity": "Normal",
+          "Resolution": "",
+          "Created": "Dec 5, 2026, 5:28:45 PM",
+          "Modified": "Dec 5, 2026, 5:28:45 PM",
+          "Reporter": "Konstantinos Giannopoulos",
+          "Owner": "Konstantinos Giannopoulos",
+          "Triage Stage": "Unreviewed",
+          "Has patch": "0",
+          "Needs tests": "0",
+          "Needs documentation": "0",
+          "UI/UX": "0",
+          "Description": "As discussed in [https://forum.djangoproject.com/t/improving-migrationautodetector-robustness-tests-and-a-few-targeted-refactors/46573 this forum thread], this ticket collects a set of test additions and small, behaviour-preserving cleanups to `MigrationAutodetector`.\r\n\r\n== Motivation ==\r\n\r\nSeveral recent autodetector regressions came from fixes tested with one model in one app that broke when a second, similar model or app took part in the same `makemigrations` run (#37551, #37552, #37553). For example, the fix for #35359 added `_get_dependencies_for_generated_field()`, which looked at fields added anywhere in the project, causing spurious cross-app dependencies, split migrations, and a `CycleError` when two models in one app added same-named fields. None of the existing `GeneratedField` autodetector tests asserted migration dependencies or changed a second model in the same run.\r\n\r\n== Plan ==\r\n\r\nDelivered as a series of small commits (`Refs #NNNNN -- ...`), tests first, each reviewable on its own:\r\n\r\n 1. Tests (no behaviour change):\r\n   a. Rerun the existing rename / FK / `GeneratedField` / model-dependency scenarios with a look-alike model (same field names) in the same app and in a second app, changing in the same run, and assert the migrations' `dependencies`, not only the operations.\r\n   b. A test helper that applies the generated migrations and compares the resulting database constraints and indexes with the models (round trip).\r\n   c. A check that `MigrationAutodetector` does not modify `from_state` / `to_state`.\r\n 2. Cleanups, each behaviour-preserving and covered by 1:\r\n   a. Stop mutating the input states (e.g. `model_state.options.pop(\"indexes\")` in `generate_created_models()` and `generate_deleted_models()` act on `to_state` / `from_state` model states directly).\r\n   b. Possibly, only if measurements show a benefit: look up operations by model instead of scanning all of them for each dependency, and compute rename comparisons once.\r\n\r\nAny bug the new tests uncover gets its own ticket. I'm happy to work on this."
         }
       }
     }
