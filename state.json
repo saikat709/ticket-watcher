@@ -1,7 +1,7 @@
 {
   "sources": {
     "django": {
-      "last_seen_id": 37575
+      "last_seen_id": 37578
     }
   },
   "tracked": {
@@ -5074,6 +5074,156 @@
           "Needs documentation": "0",
           "UI/UX": "0",
           "Description": "As discussed in [https://forum.djangoproject.com/t/improving-migrationautodetector-robustness-tests-and-a-few-targeted-refactors/46573 this forum thread], this ticket collects a set of test additions and small, behaviour-preserving cleanups to `MigrationAutodetector`.\r\n\r\n== Motivation ==\r\n\r\nSeveral recent autodetector regressions came from fixes tested with one model in one app that broke when a second, similar model or app took part in the same `makemigrations` run (#37551, #37552, #37553). For example, the fix for #35359 added `_get_dependencies_for_generated_field()`, which looked at fields added anywhere in the project, causing spurious cross-app dependencies, split migrations, and a `CycleError` when two models in one app added same-named fields. None of the existing `GeneratedField` autodetector tests asserted migration dependencies or changed a second model in the same run.\r\n\r\n== Plan ==\r\n\r\nDelivered as a series of small commits (`Refs #NNNNN -- ...`), tests first, each reviewable on its own:\r\n\r\n 1. Tests (no behaviour change):\r\n   a. Rerun the existing rename / FK / `GeneratedField` / model-dependency scenarios with a look-alike model (same field names) in the same app and in a second app, changing in the same run, and assert the migrations' `dependencies`, not only the operations.\r\n   b. A test helper that applies the generated migrations and compares the resulting database constraints and indexes with the models (round trip).\r\n   c. A check that `MigrationAutodetector` does not modify `from_state` / `to_state`.\r\n 2. Cleanups, each behaviour-preserving and covered by 1:\r\n   a. Stop mutating the input states (e.g. `model_state.options.pop(\"indexes\")` in `generate_created_models()` and `generate_deleted_models()` act on `to_state` / `from_state` model states directly).\r\n   b. Possibly, only if measurements show a benefit: look up operations by model instead of scanning all of them for each dependency, and compute rename comparisons once.\r\n\r\nAny bug the new tests uncover gets its own ticket. I'm happy to work on this."
+        }
+      }
+    },
+    "django:37576": {
+      "source": "django",
+      "ticket_id": 37576,
+      "watcher_issue_number": 236,
+      "status": "new",
+      "notification_comment_created": true,
+      "last_checked": "2026-12-06T07:54:03.418132+00:00",
+      "last_updated": "2026-12-06T07:54:03.418132+00:00",
+      "ticket_data": {
+        "id": 37576,
+        "source_id": "django",
+        "title": "model_fields.test_uuid.TestQuerying.test_icontains fails on MariaDB 11.4 and later",
+        "description": "Django's `model_fields.test_uuid.TestQuerying.test_icontains` works on MariaDB 10.11, but fails on MariaDB 11.4, 11.8, 12.3, and 13.1.\r\n\r\nTo reproduce using django-docker-box:\r\n\r\n{{{#!console\r\n% docker compose build mariadb\r\n% MARIADB_VERSION=11.4 docker compose run --rm mariadb model_fields.test_uuid.TestQuerying\r\n...\r\nFAIL: test_icontains (model_fields.test_uuid.TestQuerying.test_icontains)\r\n----------------------------------------------------------------------\r\nTraceback (most recent call last):\r\n  File \"/usr/local/lib/python3.13/unittest/case.py\", line 58, in testPartExecutor\r\n    yield\r\n  File \"/usr/local/lib/python3.13/unittest/case.py\", line 651, in run\r\n    self._callTestMethod(testMethod)\r\n\r\n  File \"/usr/local/lib/python3.13/unittest/case.py\", line 606, in _callTestMethod\r\n    if method() is not None:\r\n    ^^^^^^^^^^^^^^^\r\n  File \"/django/source/tests/model_fields/test_uuid.py\", line 169, in test_icontains\r\n    self.assertSequenceEqual(\r\n    ^^^^^^^^^^^^^^^\r\n  File \"/usr/local/lib/python3.13/unittest/case.py\", line 1095, in assertSequenceEqual\r\n    self.fail(msg)\r\n    ~~~~~~~~~^^^^^\r\n  File \"/usr/local/lib/python3.13/unittest/case.py\", line 732, in fail\r\n    raise self.failureException(msg)\r\n    ^^^^^^^^^^^^^^^\r\nAssertionError: Sequences differ: <QuerySet []> != [<NullableUUIDModel: NullableUUIDModel object (2)>]\r\n\r\nSecond sequence contains 1 additional elements.\r\nFirst extra element 0:\r\n<NullableUUIDModel: NullableUUIDModel object (2)>\r\n\r\n- <QuerySet []>\r\n+ [<NullableUUIDModel: NullableUUIDModel object (2)>]\r\n}}}\r\n\r\nVerify it worked in the older version (you must stop the mariadb-db container to change versions as described in django-docker-box's readme):\r\n\r\n{{{#!console\r\n% docker compose down mariadb-db\r\n% MARIADB_VERSION=10.11 docker compose run --rm mariadb model_fields.test_uuid.TestQuerying\r\n...\r\nFound 11 test(s).\r\nCreating test database for alias 'default'...\r\nSystem check identified no issues (0 silenced).\r\n..........s\r\n----------------------------------------------------------------------\r\nRan 11 tests in 0.010s\r\n\r\nOK (skipped=1)\r\n}}}\r\n\r\nNote that `test_contains` in the same suite passes with all supported MariaDB versions. (django-docker-box forces [https://github.com/django/django-docker-box/blob/337f6280045e58c534ce6e7cb6bc33956ce3f44e/settings.py#L24-L25 CHARSET to \"utf8mb4\"] , but removing that doesn't change the results.)\r\n\r\nAI (Gemini 4 Hydrogen) hypothesizes this is because MariaDB changed `utf8mb4` default collation from `utf8mb4_general_ci` in 10.11 to `utf8mb4_uca1400_ai_ci` in 11.4 (and presumably something related to native UUID-to-string coercion for the LIKE operator, though it's a bit vague when pressed on that point). I haven't verified or investigated further.\r\n\r\n(If you get an error about mysqldump and ssl, add `--parallel=1`\u2014see [https://github.com/django/django-docker-box/issues/80 django-docker-box#80].)\r\n",
+        "status": "new",
+        "resolution": "",
+        "created_at": "Dec 5, 2026, 6:49:43 PM",
+        "updated_at": "Dec 5, 2026, 6:49:43 PM",
+        "reporter": "Mike Edmunds",
+        "owner": "",
+        "component": "Database layer (models, ORM)",
+        "priority": "Low",
+        "severity": "Low",
+        "triage_stage": "Unreviewed",
+        "labels": [
+          "Unreviewed"
+        ],
+        "url": "https://code.djangoproject.com/ticket/37576",
+        "pr_url": null,
+        "pr_status": null,
+        "raw_data": {
+          "id": "37576",
+          "Summary": "model_fields.test_uuid.TestQuerying.test_icontains fails on MariaDB 11.4 and later",
+          "Type": "Uncategorized",
+          "Status": "new",
+          "Component": "Database layer (models, ORM)",
+          "Severity": "Low",
+          "Resolution": "",
+          "Created": "Dec 5, 2026, 6:49:43 PM",
+          "Modified": "Dec 5, 2026, 6:49:43 PM",
+          "Reporter": "Mike Edmunds",
+          "Owner": "",
+          "Triage Stage": "Unreviewed",
+          "Has patch": "0",
+          "Needs tests": "0",
+          "Needs documentation": "0",
+          "UI/UX": "0",
+          "Description": "Django's `model_fields.test_uuid.TestQuerying.test_icontains` works on MariaDB 10.11, but fails on MariaDB 11.4, 11.8, 12.3, and 13.1.\r\n\r\nTo reproduce using django-docker-box:\r\n\r\n{{{#!console\r\n% docker compose build mariadb\r\n% MARIADB_VERSION=11.4 docker compose run --rm mariadb model_fields.test_uuid.TestQuerying\r\n...\r\nFAIL: test_icontains (model_fields.test_uuid.TestQuerying.test_icontains)\r\n----------------------------------------------------------------------\r\nTraceback (most recent call last):\r\n  File \"/usr/local/lib/python3.13/unittest/case.py\", line 58, in testPartExecutor\r\n    yield\r\n  File \"/usr/local/lib/python3.13/unittest/case.py\", line 651, in run\r\n    self._callTestMethod(testMethod)\r\n\r\n  File \"/usr/local/lib/python3.13/unittest/case.py\", line 606, in _callTestMethod\r\n    if method() is not None:\r\n    ^^^^^^^^^^^^^^^\r\n  File \"/django/source/tests/model_fields/test_uuid.py\", line 169, in test_icontains\r\n    self.assertSequenceEqual(\r\n    ^^^^^^^^^^^^^^^\r\n  File \"/usr/local/lib/python3.13/unittest/case.py\", line 1095, in assertSequenceEqual\r\n    self.fail(msg)\r\n    ~~~~~~~~~^^^^^\r\n  File \"/usr/local/lib/python3.13/unittest/case.py\", line 732, in fail\r\n    raise self.failureException(msg)\r\n    ^^^^^^^^^^^^^^^\r\nAssertionError: Sequences differ: <QuerySet []> != [<NullableUUIDModel: NullableUUIDModel object (2)>]\r\n\r\nSecond sequence contains 1 additional elements.\r\nFirst extra element 0:\r\n<NullableUUIDModel: NullableUUIDModel object (2)>\r\n\r\n- <QuerySet []>\r\n+ [<NullableUUIDModel: NullableUUIDModel object (2)>]\r\n}}}\r\n\r\nVerify it worked in the older version (you must stop the mariadb-db container to change versions as described in django-docker-box's readme):\r\n\r\n{{{#!console\r\n% docker compose down mariadb-db\r\n% MARIADB_VERSION=10.11 docker compose run --rm mariadb model_fields.test_uuid.TestQuerying\r\n...\r\nFound 11 test(s).\r\nCreating test database for alias 'default'...\r\nSystem check identified no issues (0 silenced).\r\n..........s\r\n----------------------------------------------------------------------\r\nRan 11 tests in 0.010s\r\n\r\nOK (skipped=1)\r\n}}}\r\n\r\nNote that `test_contains` in the same suite passes with all supported MariaDB versions. (django-docker-box forces [https://github.com/django/django-docker-box/blob/337f6280045e58c534ce6e7cb6bc33956ce3f44e/settings.py#L24-L25 CHARSET to \"utf8mb4\"] , but removing that doesn't change the results.)\r\n\r\nAI (Gemini 4 Hydrogen) hypothesizes this is because MariaDB changed `utf8mb4` default collation from `utf8mb4_general_ci` in 10.11 to `utf8mb4_uca1400_ai_ci` in 11.4 (and presumably something related to native UUID-to-string coercion for the LIKE operator, though it's a bit vague when pressed on that point). I haven't verified or investigated further.\r\n\r\n(If you get an error about mysqldump and ssl, add `--parallel=1`\u2014see [https://github.com/django/django-docker-box/issues/80 django-docker-box#80].)\r\n"
+        }
+      }
+    },
+    "django:37577": {
+      "source": "django",
+      "ticket_id": 37577,
+      "watcher_issue_number": 237,
+      "status": "new",
+      "notification_comment_created": true,
+      "last_checked": "2026-12-06T07:54:05.334778+00:00",
+      "last_updated": "2026-12-06T07:54:05.334778+00:00",
+      "ticket_data": {
+        "id": 37577,
+        "source_id": "django",
+        "title": "test_md5 and test_sha1 fail on MySQL 9.6 and later",
+        "description": "MySQL 9.6 drops `MD5` and `SHA1` functions, see https://blogs.oracle.com/mysql/mysql-9-x-moving-away-from-sha1-and-md5.\r\n\r\nThis makes Django's `db_functions.text.test_md5` and `db_functions.text.test_sha1` fail when run against newer MySQL versions:\r\n\r\nTo reproduce using django-docker-box (output trimmed for readability):\r\n\r\n{{{#!console\r\n% docker compose build mysql\r\n% MYSQL_VERSION=9.7 docker compose run --rm mysql db_functions.text\r\n...\r\nERROR: test_basic (db_functions.text.test_md5.MD5Tests.test_basic)\r\nMySQLdb.OperationalError: (1305, 'FUNCTION test_django_2.MD5 does not exist')\r\n...\r\nERROR: test_transform (db_functions.text.test_md5.MD5Tests.test_transform)\r\nMySQLdb.OperationalError: (1305, 'FUNCTION test_django_2.MD5 does not exist')\r\n...\r\nERROR: test_basic (db_functions.text.test_sha1.SHA1Tests.test_basic)\r\nMySQLdb.OperationalError: (1305, 'FUNCTION test_django_1.SHA1 does not exist')\r\n...\r\nERROR: test_transform (db_functions.text.test_sha1.SHA1Tests.test_transform)\r\nMySQLdb.OperationalError: (1305, 'FUNCTION test_django_1.SHA1 does not exist')\r\ndjango.db.utils.OperationalError: (1305, 'FUNCTION test_django_3.SHA1 does not exist')\r\n}}}\r\n\r\nThe same tests pass with `MYSQL_VERSION=8.4` (remember to `docker compose down mysql-db` before switching DB versions).",
+        "status": "new",
+        "resolution": "",
+        "created_at": "Dec 5, 2026, 7:07:15 PM",
+        "updated_at": "Dec 5, 2026, 7:07:15 PM",
+        "reporter": "Mike Edmunds",
+        "owner": "",
+        "component": "Database layer (models, ORM)",
+        "priority": "Low",
+        "severity": "Low",
+        "triage_stage": "Unreviewed",
+        "labels": [
+          "Unreviewed"
+        ],
+        "url": "https://code.djangoproject.com/ticket/37577",
+        "pr_url": null,
+        "pr_status": null,
+        "raw_data": {
+          "id": "37577",
+          "Summary": "test_md5 and test_sha1 fail on MySQL 9.6 and later",
+          "Type": "Uncategorized",
+          "Status": "new",
+          "Component": "Database layer (models, ORM)",
+          "Severity": "Low",
+          "Resolution": "",
+          "Created": "Dec 5, 2026, 7:07:15 PM",
+          "Modified": "Dec 5, 2026, 7:07:15 PM",
+          "Reporter": "Mike Edmunds",
+          "Owner": "",
+          "Triage Stage": "Unreviewed",
+          "Has patch": "0",
+          "Needs tests": "0",
+          "Needs documentation": "0",
+          "UI/UX": "0",
+          "Description": "MySQL 9.6 drops `MD5` and `SHA1` functions, see https://blogs.oracle.com/mysql/mysql-9-x-moving-away-from-sha1-and-md5.\r\n\r\nThis makes Django's `db_functions.text.test_md5` and `db_functions.text.test_sha1` fail when run against newer MySQL versions:\r\n\r\nTo reproduce using django-docker-box (output trimmed for readability):\r\n\r\n{{{#!console\r\n% docker compose build mysql\r\n% MYSQL_VERSION=9.7 docker compose run --rm mysql db_functions.text\r\n...\r\nERROR: test_basic (db_functions.text.test_md5.MD5Tests.test_basic)\r\nMySQLdb.OperationalError: (1305, 'FUNCTION test_django_2.MD5 does not exist')\r\n...\r\nERROR: test_transform (db_functions.text.test_md5.MD5Tests.test_transform)\r\nMySQLdb.OperationalError: (1305, 'FUNCTION test_django_2.MD5 does not exist')\r\n...\r\nERROR: test_basic (db_functions.text.test_sha1.SHA1Tests.test_basic)\r\nMySQLdb.OperationalError: (1305, 'FUNCTION test_django_1.SHA1 does not exist')\r\n...\r\nERROR: test_transform (db_functions.text.test_sha1.SHA1Tests.test_transform)\r\nMySQLdb.OperationalError: (1305, 'FUNCTION test_django_1.SHA1 does not exist')\r\ndjango.db.utils.OperationalError: (1305, 'FUNCTION test_django_3.SHA1 does not exist')\r\n}}}\r\n\r\nThe same tests pass with `MYSQL_VERSION=8.4` (remember to `docker compose down mysql-db` before switching DB versions)."
+        }
+      }
+    },
+    "django:37578": {
+      "source": "django",
+      "ticket_id": 37578,
+      "watcher_issue_number": 238,
+      "status": "new",
+      "notification_comment_created": true,
+      "last_checked": "2026-12-06T07:54:06.844826+00:00",
+      "last_updated": "2026-12-06T07:54:06.844826+00:00",
+      "ticket_data": {
+        "id": 37578,
+        "source_id": "django",
+        "title": "timesince() counts an extra day when a calendar month ends on February 29",
+        "description": "i reproduced this on django main at commit 6627fe5101. Starting from jan 29, 2024 timesince() reports \u201c1 month, 2 weeks\u201d on both March 13 and March 14.\r\n\r\n{{{\r\n#!python\r\nfrom datetime import date\r\nfrom django.conf import settings\r\nfrom django.utils.timesince import timesince\r\n\r\nsettings.configure(USE_I18N=False)\r\nstart = date(2024, 1, 29)\r\nprint(timesince(start, date(2024, 3, 13)))  # 1 month, 2 weeks\r\nprint(timesince(start, date(2024, 3, 14)))  # 1 month, 2 weeks\r\n}}}\r\n\r\ni expected \"1 month, 1 week\" on march 13. One calendar month after jan 29 is feb 29. From there, March 13 is only 13 days . March 14 is the first date that reaches two full weeks.\r\n\r\nTwo earlier PRs proposed a fix for this and were closed: [https://github.com/django/django/pull/20868 PR 20868] and [https://github.com/django/django/pull/20870 PR 20870].\r\n\r\nI\u2019d be happy to write a regression test for the March 13/14 boundary and submit a patch if this ticket is accepted.",
+        "status": "new",
+        "resolution": "",
+        "created_at": "Dec 5, 2026, 11:51:11 PM",
+        "updated_at": "Dec 5, 2026, 11:51:11 PM",
+        "reporter": "Pranjul Gupta",
+        "owner": "",
+        "component": "Utilities",
+        "priority": "Low",
+        "severity": "Low",
+        "triage_stage": "Unreviewed",
+        "labels": [
+          "Unreviewed"
+        ],
+        "url": "https://code.djangoproject.com/ticket/37578",
+        "pr_url": "https://github.com/django/django/pull/20868",
+        "pr_status": "closed",
+        "raw_data": {
+          "id": "37578",
+          "Summary": "timesince() counts an extra day when a calendar month ends on February 29",
+          "Type": "Bug",
+          "Status": "new",
+          "Component": "Utilities",
+          "Severity": "Low",
+          "Resolution": "",
+          "Created": "Dec 5, 2026, 11:51:11 PM",
+          "Modified": "Dec 5, 2026, 11:51:11 PM",
+          "Reporter": "Pranjul Gupta",
+          "Owner": "",
+          "Triage Stage": "Unreviewed",
+          "Has patch": "0",
+          "Needs tests": "0",
+          "Needs documentation": "0",
+          "UI/UX": "0",
+          "Description": "i reproduced this on django main at commit 6627fe5101. Starting from jan 29, 2024 timesince() reports \u201c1 month, 2 weeks\u201d on both March 13 and March 14.\r\n\r\n{{{\r\n#!python\r\nfrom datetime import date\r\nfrom django.conf import settings\r\nfrom django.utils.timesince import timesince\r\n\r\nsettings.configure(USE_I18N=False)\r\nstart = date(2024, 1, 29)\r\nprint(timesince(start, date(2024, 3, 13)))  # 1 month, 2 weeks\r\nprint(timesince(start, date(2024, 3, 14)))  # 1 month, 2 weeks\r\n}}}\r\n\r\ni expected \"1 month, 1 week\" on march 13. One calendar month after jan 29 is feb 29. From there, March 13 is only 13 days . March 14 is the first date that reaches two full weeks.\r\n\r\nTwo earlier PRs proposed a fix for this and were closed: [https://github.com/django/django/pull/20868 PR 20868] and [https://github.com/django/django/pull/20870 PR 20870].\r\n\r\nI\u2019d be happy to write a regression test for the March 13/14 boundary and submit a patch if this ticket is accepted."
         }
       }
     }
