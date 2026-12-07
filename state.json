@@ -1,7 +1,7 @@
 {
   "sources": {
     "django": {
-      "last_seen_id": 37581
+      "last_seen_id": 37584
     }
   },
   "tracked": {
@@ -5376,6 +5376,106 @@
           "Needs documentation": "0",
           "UI/UX": "0",
           "Description": "When `QuerySet.fetch_mode(FETCH_PEERS)` is combined with `defer()` or `only()` on a multi-table or multiple concrete inheritance model whose primary key differs from an ancestor's primary key, accessing a deferred inherited field queries the ancestor model with the subclass's primary keys.\r\n\r\nIf unrelated rows in the ancestor table happen to have those IDs, `FETCH_PEERS` silently populates the subclass instances with values from the wrong rows. If no ancestor rows have those IDs, `DeferredAttribute.__get__()` raises `<Child>.DoesNotExist` even though the rows exist.\r\n\r\nThis is a bug in the Django 6.1 `FETCH_PEERS` feature (#28586, [e097e8a12f21a4e92594830f1ad1942b31916d0f]).\r\n\r\nModels (using the multiple inheritance pattern from the model inheritance documentation, plus a subclass with a custom primary key):\r\n\r\n{{{#!python\r\nfrom django.db import models\r\n\r\n\r\nclass Article(models.Model):\r\n    article_id = models.AutoField(primary_key=True)\r\n    headline = models.CharField(max_length=100)\r\n\r\n\r\nclass Book(models.Model):\r\n    book_id = models.AutoField(primary_key=True)\r\n    title = models.CharField(max_length=100)\r\n\r\n\r\nclass BookReview(Book, Article):\r\n    pass\r\n\r\n\r\nclass Place(models.Model):\r\n    name = models.CharField(max_length=100)\r\n\r\n\r\nclass ParkingLot(Place):\r\n    custom_id = models.IntegerField(primary_key=True)\r\n    place = models.OneToOneField(Place, on_delete=models.CASCADE, parent_link=True)\r\n}}}\r\n\r\nReproduction (IDs in comments assume a fresh database):\r\n\r\n{{{#!python\r\nfrom django.db.models import FETCH_ONE, FETCH_PEERS\r\n\r\n# 1. Wrong values returned when ancestor IDs collide with subclass PKs\r\nArticle.objects.create(headline=\"Unrelated 1\")  # article_id = 1\r\nArticle.objects.create(headline=\"Unrelated 2\")  # article_id = 2\r\nBookReview.objects.create(title=\"Book 1\", headline=\"Review 1\")  # pk (book_ptr_id) = 1, article_ptr_id = 3\r\nBookReview.objects.create(title=\"Book 2\", headline=\"Review 2\")  # pk (book_ptr_id) = 2, article_ptr_id = 4\r\n\r\none = list(BookReview.objects.fetch_mode(FETCH_ONE).defer(\"headline\").order_by(\"pk\"))\r\nprint([r.headline for r in one])\r\n# ['Review 1', 'Review 2']\r\n\r\npeers = list(BookReview.objects.fetch_mode(FETCH_PEERS).defer(\"headline\").order_by(\"pk\"))\r\nprint([r.headline for r in peers])\r\n# Observed: ['Unrelated 1', 'Unrelated 2']\r\n# Expected: ['Review 1', 'Review 2']\r\n\r\n# 2. Spurious DoesNotExist when no ancestor row matches subclass PKs\r\nParkingLot.objects.create(custom_id=100, name=\"Lot 1\")\r\nParkingLot.objects.create(custom_id=200, name=\"Lot 2\")\r\n\r\nlot1, lot2 = ParkingLot.objects.fetch_mode(FETCH_PEERS).defer(\"name\").order_by(\"pk\")\r\nlot1.name\r\n# Observed: ParkingLot.DoesNotExist: ParkingLot matching query does not exist.\r\n# Expected: 'Lot 1'\r\n}}}\r\n\r\nIn `django/db/models/query_utils.py`, `DeferredAttribute.fetch_many()` queries `self.field.model._base_manager`:\r\n\r\n{{{#!python\r\nvalue_by_pk = (\r\n    self.field.model._base_manager.using(db)\r\n    .values_list(attname, flat=True)\r\n    .in_bulk([i.pk for i in to_fetch])\r\n)\r\n}}}\r\n\r\nFor an inherited field, `self.field.model` is the ancestor model, whereas `[i.pk for i in to_fetch]` are subclass primary keys. `DeferredAttribute.fetch_one()` avoids this because `Model.refresh_from_db()` queries `self.__class__._base_manager`.\r\n\r\nUsing `instances[0].__class__._base_manager` in `fetch_many()` matches `refresh_from_db()` and joins through the subclass's ancestor links in a single query."
+        }
+      }
+    },
+    "django:37583": {
+      "source": "django",
+      "ticket_id": 37583,
+      "watcher_issue_number": 242,
+      "status": "new",
+      "notification_comment_created": true,
+      "last_checked": "2026-12-07T15:52:40.046347+00:00",
+      "last_updated": "2026-12-07T15:52:40.046347+00:00",
+      "ticket_data": {
+        "id": 37583,
+        "source_id": "django",
+        "title": "set_script_prefix() should reject URL schemes and hosts",
+        "description": "`django.urls.set_script_prefix()` is intended to receive trusted values. As a hardening measure, it should raise `ValueError` before changing the active prefix if the supplied value includes a URL scheme or an authority (such as `//example.com`, `https://example.com/app/`).\r\n\r\nThis also affects `FORCE_SCRIPT_NAME`, which Django uses to set the script prefix during setup. We might want to update its documentation to make sure the expected value is clear. We perhaps want a small note in the backwards incompatible changes section",
+        "status": "new",
+        "resolution": "",
+        "created_at": "Dec 7, 2026, 6:03:17 AM",
+        "updated_at": "Dec 7, 2026, 6:03:17 AM",
+        "reporter": "Sarah Boyce",
+        "owner": "",
+        "component": "Core (URLs)",
+        "priority": "Normal",
+        "severity": "Normal",
+        "triage_stage": "Unreviewed",
+        "labels": [
+          "Unreviewed"
+        ],
+        "url": "https://code.djangoproject.com/ticket/37583",
+        "pr_url": null,
+        "pr_status": null,
+        "raw_data": {
+          "id": "37583",
+          "Summary": "set_script_prefix() should reject URL schemes and hosts",
+          "Type": "Cleanup/optimization",
+          "Status": "new",
+          "Component": "Core (URLs)",
+          "Severity": "Normal",
+          "Resolution": "",
+          "Created": "Dec 7, 2026, 6:03:17 AM",
+          "Modified": "Dec 7, 2026, 6:03:17 AM",
+          "Reporter": "Sarah Boyce",
+          "Owner": "",
+          "Triage Stage": "Unreviewed",
+          "Has patch": "0",
+          "Needs tests": "0",
+          "Needs documentation": "0",
+          "UI/UX": "0",
+          "Description": "`django.urls.set_script_prefix()` is intended to receive trusted values. As a hardening measure, it should raise `ValueError` before changing the active prefix if the supplied value includes a URL scheme or an authority (such as `//example.com`, `https://example.com/app/`).\r\n\r\nThis also affects `FORCE_SCRIPT_NAME`, which Django uses to set the script prefix during setup. We might want to update its documentation to make sure the expected value is clear. We perhaps want a small note in the backwards incompatible changes section"
+        }
+      }
+    },
+    "django:37584": {
+      "source": "django",
+      "ticket_id": 37584,
+      "watcher_issue_number": 243,
+      "status": "assigned",
+      "notification_comment_created": true,
+      "last_checked": "2026-12-07T15:52:42.437104+00:00",
+      "last_updated": "2026-12-07T15:52:42.437104+00:00",
+      "ticket_data": {
+        "id": 37584,
+        "source_id": "django",
+        "title": "Unwrap OrderBy.expression in Query.orderby_issubset_groupby property",
+        "description": "The `Query.orderby_issubset_groupby` property is used in `get_aggregation()` to enable an optimization where an ordering can be cleared on the inner query that is being aggregated, like `inner_query.count()`, when it is not meaningful.\r\n\r\nThe optimization doesn't currently work if you use the Expressions API to express the ordering, i.e. with the `OrderBy()` wrapper.\r\n\r\nTo see this, adjust the existing `test_count_preserve_group_by` test to use `OrderBy`, and notice that `resolve_expression()` returns the same `OrderBy()` expression it was given, and so the `OrderBy()` wrapper is tested for membership in `self.group_by`, which will never be true:\r\n\r\n{{{#!py\r\n(Pdb) order_by_set\r\n{OrderBy(Col(aggregation_regress_publisher, aggregation_regress.Publisher.name), descending=True)}\r\n(Pdb) self.group_by\r\n(Col(aggregation_regress_author, aggregation_regress.Author.name), Col(aggregation_regress_publisher, aggregation_regress.Publisher.name))\r\n}}}\r\n\r\nWe should unwrap `OrderBy.expression` before testing membership. Found while testing a [https://github.com/django/django/pull/16681#discussion_r4820506654 a PR] but it dates to 2ce5cb0f7a4618dfdc5f5c10e53e2e9b9543d298.",
+        "status": "assigned",
+        "resolution": "",
+        "created_at": "Dec 7, 2026, 7:15:39 AM",
+        "updated_at": "Dec 7, 2026, 7:15:39 AM",
+        "reporter": "Jacob Walls",
+        "owner": "Django Sprints",
+        "component": "Database layer (models, ORM)",
+        "priority": "Normal",
+        "severity": "Normal",
+        "triage_stage": "Unreviewed",
+        "labels": [
+          "Unreviewed"
+        ],
+        "url": "https://code.djangoproject.com/ticket/37584",
+        "pr_url": "https://github.com/django/django/pull/16681",
+        "pr_status": "open",
+        "raw_data": {
+          "id": "37584",
+          "Summary": "Unwrap OrderBy.expression in Query.orderby_issubset_groupby property",
+          "Type": "Cleanup/optimization",
+          "Status": "assigned",
+          "Component": "Database layer (models, ORM)",
+          "Severity": "Normal",
+          "Resolution": "",
+          "Created": "Dec 7, 2026, 7:15:39 AM",
+          "Modified": "Dec 7, 2026, 7:15:39 AM",
+          "Reporter": "Jacob Walls",
+          "Owner": "Django Sprints",
+          "Triage Stage": "Unreviewed",
+          "Has patch": "0",
+          "Needs tests": "0",
+          "Needs documentation": "0",
+          "UI/UX": "0",
+          "Description": "The `Query.orderby_issubset_groupby` property is used in `get_aggregation()` to enable an optimization where an ordering can be cleared on the inner query that is being aggregated, like `inner_query.count()`, when it is not meaningful.\r\n\r\nThe optimization doesn't currently work if you use the Expressions API to express the ordering, i.e. with the `OrderBy()` wrapper.\r\n\r\nTo see this, adjust the existing `test_count_preserve_group_by` test to use `OrderBy`, and notice that `resolve_expression()` returns the same `OrderBy()` expression it was given, and so the `OrderBy()` wrapper is tested for membership in `self.group_by`, which will never be true:\r\n\r\n{{{#!py\r\n(Pdb) order_by_set\r\n{OrderBy(Col(aggregation_regress_publisher, aggregation_regress.Publisher.name), descending=True)}\r\n(Pdb) self.group_by\r\n(Col(aggregation_regress_author, aggregation_regress.Author.name), Col(aggregation_regress_publisher, aggregation_regress.Publisher.name))\r\n}}}\r\n\r\nWe should unwrap `OrderBy.expression` before testing membership. Found while testing a [https://github.com/django/django/pull/16681#discussion_r4820506654 a PR] but it dates to 2ce5cb0f7a4618dfdc5f5c10e53e2e9b9543d298."
         }
       }
     }
