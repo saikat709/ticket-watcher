@@ -1,7 +1,7 @@
 {
   "sources": {
     "django": {
-      "last_seen_id": 37588
+      "last_seen_id": 37590
     }
   },
   "tracked": {
@@ -5676,6 +5676,106 @@
           "Needs documentation": "0",
           "UI/UX": "0",
           "Description": "I noticed an inconsistency in how Django's test runner reports skips raised in `setUpClass()` and `tearDownClass()` when running tests in parallel.\r\n\r\nIn a serial run, unittest correctly reports the name of the skipped fixture. In a parallel run, the skip is instead attributed to an individual test method.\r\n\r\nFor `setUpClass()`, the last test method in the class is reported as skipped, even though it never started. For `tearDownClass()`, the last executed test is reported twice, once as passed and once as skipped.\r\n\r\nThe test and skip counts are still correct, but the reported identities are not.\r\n\r\n Steps to reproduce:\r\n\r\nCreate `tests/fixture_skip_repro.py` with the following:\r\n\r\n{{{#!python\r\nimport unittest\r\n\r\nfrom django.test import SimpleTestCase\r\n\r\n\r\nclass SetUpClassSkipTests(SimpleTestCase):\r\n    @classmethod\r\n    def setUpClass(cls):\r\n        raise unittest.SkipTest(\"setUpClass skip\")\r\n\r\n    def test_one(self):\r\n        pass\r\n\r\n    def test_two(self):\r\n        pass\r\n\r\n\r\nclass TearDownClassSkipTests(SimpleTestCase):\r\n    @classmethod\r\n    def tearDownClass(cls):\r\n        super().tearDownClass()\r\n        raise unittest.SkipTest(\"tearDownClass skip\")\r\n\r\n    def test_one(self):\r\n        pass\r\n}}}\r\n\r\nFrom the `tests` directory, run:\r\n\r\n`./runtests.py fixture_skip_repro --parallel=1 -v 2`\r\n\r\nSerial output:\r\n\r\n{{{\r\nsetUpClass (fixture_skip_repro.SetUpClassSkipTests) ... skipped 'setUpClass skip'\r\ntest_one (fixture_skip_repro.TearDownClassSkipTests.test_one) ... ok\r\ntearDownClass (fixture_skip_repro.TearDownClassSkipTests) ... skipped 'tearDownClass skip'\r\n}}}\r\n\r\nNow run:\r\n\r\n`./runtests.py fixture_skip_repro --parallel=2 -v 2`\r\n\r\nParallel output:\r\n\r\n{{{\r\ntest_two (fixture_skip_repro.SetUpClassSkipTests.test_two) ... skipped 'setUpClass skip'\r\ntest_one (fixture_skip_repro.TearDownClassSkipTests.test_one) ... ok\r\ntest_one (fixture_skip_repro.TearDownClassSkipTests.test_one) ... skipped 'tearDownClass skip'\r\n}}}\r\n\r\nBoth runs finish with `Ran 1 test` and `OK (skipped=2)`.\r\n\r\nThis was reproduced on `main` using Windows, Python 3.13 and SQLite. The same behaviour was reproduced on the 5.2, 6.0 and 6.1 stable branches using a similar test module.\r\n\r\nCause :\r\n\r\n`RemoteTestResult.addSkip()` records the test index and skip reason without preserving the identity of the `_ErrorHolder`.\r\n\r\nWhen `ParallelTestSuite.handle_event()` processes the event, it looks up `tests[test_index]`. For a `setUpClass()` skip, the index is still `-1`, so it selects the last test in the class. For a `tearDownClass()` skip, it selects the last executed test.\r\n\r\nA similar issue with errors was fixed in #35849. There was also a [https://github.com/django/django/pull/18695#issuecomment-2430803889 discussion about handling skips] in PR #18695. It was considered unnecessary at the time, but as the reproduction above shows, unittest does report fixture skips in verbose serial output.\r\n\r\nThis also affects custom result classes, which receive the wrong test object through `addSkip()`.\r\n\r\nProposed fix:\r\n\r\nThe same approach used for fixture errors can be applied here: preserve the `_ErrorHolder` ID in the skip event and reconstruct the holder when replaying it. Ordinary test skips can continue using the existing event format.\r\n\r\nI have a patch with two regression tests covering both setup and teardown skips and would be happy to open a PR.\r\n\r\nAI assistance: OpenAI Codex assisted with research ; Claude Code assisted with implementation"
+        }
+      }
+    },
+    "django:37589": {
+      "source": "django",
+      "ticket_id": 37589,
+      "watcher_issue_number": 248,
+      "status": "new",
+      "notification_comment_created": true,
+      "last_checked": "2026-12-08T16:03:28.056071+00:00",
+      "last_updated": "2026-12-08T16:03:28.056071+00:00",
+      "ticket_data": {
+        "id": 37589,
+        "source_id": "django",
+        "title": "exclude() with F() through a nullable relation drops rows where the relation is NULL",
+        "description": "When  {{{exclude()}}} compares a field with an {{{F()}}} expression that goes through\r\na nullable foreign key, rows where that foreign key is NULL are missing\r\nfrom the result.\r\n\r\nModels:\r\n\r\n{{{#!python\r\nclass Employee(models.Model):\r\n    firstname = models.CharField(max_length=50)\r\n\r\n\r\nclass Company(models.Model):\r\n    name = models.CharField(max_length=100)\r\n    ceo = models.ForeignKey(Employee, models.CASCADE, related_name=\"+\")\r\n    point_of_contact = models.ForeignKey(\r\n        Employee, models.SET_NULL, null=True, related_name=\"+\"\r\n    )\r\n}}}\r\n\r\nSteps to reproduce:\r\n\r\n{{{#!python\r\nfor name in [\"A\", \"B\", \"C\"]:\r\n    ceo = Employee.objects.create(firstname=name)\r\n    Company.objects.create(name=name, ceo=ceo)  # point_of_contact is NULL\r\n\r\nCompany.objects.exclude(\r\n    ceo__firstname=F(\"point_of_contact__firstname\")\r\n).count()\r\n}}}\r\n\r\n\r\n{{{\r\nExpected Result: 3\r\n}}}\r\nNo company has a point of contact, so no CEO name is equal\r\nto the point of contact name, and nothing should be excluded.\r\n\r\n\r\n{{{\r\nActual Result: 0\r\n}}}\r\n\r\n\r\nGenerated SQL:\r\n\r\n{{{#!sql\r\nSELECT ... FROM company\r\nLEFT OUTER JOIN employee ON (company.point_of_contact_id = employee.id)\r\nINNER JOIN employee T3 ON (company.ceo_id = T3.id)\r\nWHERE NOT (T3.firstname = (employee.firstname))\r\n}}}\r\n\r\nWhen {{{point_of_contact}}} is {{{NULL}}}, {{{employee.firstname}}} is {{{NULL}}}, so the\r\ncomparison is {{{NULL}}} and {{{NOT (NULL)}}} removes the row.\r\n\r\nDjango already adds \"IS NOT NULL\" for the right-hand side when the field itself has {{{null=True}}} {{{(Query.build_filter())}}}. It does not do it when the\r\nfield is {{{ NOT NULL}}} but is reached through a {{{LEFT OUTER JOIN}}}, as here.\r\n\r\nA possible fix is to also add the check in that case:\r\n\r\n{{{#!sql\r\nWHERE NOT (T3.firstname = (employee.firstname)\r\n           AND employee.firstname IS NOT NULL)\r\n}}}\r\n\r\n\r\n",
+        "status": "new",
+        "resolution": "",
+        "created_at": "Dec 8, 2026, 2:49:00 AM",
+        "updated_at": "Dec 8, 2026, 9:35:14 AM",
+        "reporter": "Pravin",
+        "owner": "",
+        "component": "Database layer (models, ORM)",
+        "priority": "Normal",
+        "severity": "Normal",
+        "triage_stage": "Accepted",
+        "labels": [
+          "Accepted"
+        ],
+        "url": "https://code.djangoproject.com/ticket/37589",
+        "pr_url": null,
+        "pr_status": null,
+        "raw_data": {
+          "id": "37589",
+          "Summary": "exclude() with F() through a nullable relation drops rows where the relation is NULL",
+          "Type": "Bug",
+          "Status": "new",
+          "Component": "Database layer (models, ORM)",
+          "Severity": "Normal",
+          "Resolution": "",
+          "Created": "Dec 8, 2026, 2:49:00 AM",
+          "Modified": "Dec 8, 2026, 9:35:14 AM",
+          "Reporter": "Pravin",
+          "Owner": "",
+          "Triage Stage": "Accepted",
+          "Has patch": "0",
+          "Needs tests": "0",
+          "Needs documentation": "0",
+          "UI/UX": "0",
+          "Description": "When  {{{exclude()}}} compares a field with an {{{F()}}} expression that goes through\r\na nullable foreign key, rows where that foreign key is NULL are missing\r\nfrom the result.\r\n\r\nModels:\r\n\r\n{{{#!python\r\nclass Employee(models.Model):\r\n    firstname = models.CharField(max_length=50)\r\n\r\n\r\nclass Company(models.Model):\r\n    name = models.CharField(max_length=100)\r\n    ceo = models.ForeignKey(Employee, models.CASCADE, related_name=\"+\")\r\n    point_of_contact = models.ForeignKey(\r\n        Employee, models.SET_NULL, null=True, related_name=\"+\"\r\n    )\r\n}}}\r\n\r\nSteps to reproduce:\r\n\r\n{{{#!python\r\nfor name in [\"A\", \"B\", \"C\"]:\r\n    ceo = Employee.objects.create(firstname=name)\r\n    Company.objects.create(name=name, ceo=ceo)  # point_of_contact is NULL\r\n\r\nCompany.objects.exclude(\r\n    ceo__firstname=F(\"point_of_contact__firstname\")\r\n).count()\r\n}}}\r\n\r\n\r\n{{{\r\nExpected Result: 3\r\n}}}\r\nNo company has a point of contact, so no CEO name is equal\r\nto the point of contact name, and nothing should be excluded.\r\n\r\n\r\n{{{\r\nActual Result: 0\r\n}}}\r\n\r\n\r\nGenerated SQL:\r\n\r\n{{{#!sql\r\nSELECT ... FROM company\r\nLEFT OUTER JOIN employee ON (company.point_of_contact_id = employee.id)\r\nINNER JOIN employee T3 ON (company.ceo_id = T3.id)\r\nWHERE NOT (T3.firstname = (employee.firstname))\r\n}}}\r\n\r\nWhen {{{point_of_contact}}} is {{{NULL}}}, {{{employee.firstname}}} is {{{NULL}}}, so the\r\ncomparison is {{{NULL}}} and {{{NOT (NULL)}}} removes the row.\r\n\r\nDjango already adds \"IS NOT NULL\" for the right-hand side when the field itself has {{{null=True}}} {{{(Query.build_filter())}}}. It does not do it when the\r\nfield is {{{ NOT NULL}}} but is reached through a {{{LEFT OUTER JOIN}}}, as here.\r\n\r\nA possible fix is to also add the check in that case:\r\n\r\n{{{#!sql\r\nWHERE NOT (T3.firstname = (employee.firstname)\r\n           AND employee.firstname IS NOT NULL)\r\n}}}\r\n\r\n\r\n"
+        }
+      }
+    },
+    "django:37590": {
+      "source": "django",
+      "ticket_id": 37590,
+      "watcher_issue_number": 249,
+      "status": "assigned",
+      "notification_comment_created": true,
+      "last_checked": "2026-12-08T16:03:30.129242+00:00",
+      "last_updated": "2026-12-08T16:03:30.129242+00:00",
+      "ticket_data": {
+        "id": 37590,
+        "source_id": "django",
+        "title": "Task.run_after docs still say it can be a timedelta",
+        "description": "The reference docs for `Task.run_after` (docs/ref/tasks.txt) still say it \"can be a timedelta, which is used relative to the current time\". Support for a timedelta was intentionally removed (see #36633, closed as wontfix), and passing one now fails in `validate_task` because `run_after` is expected to be a timezone-aware datetime or `None`.\r\n\r\nThe docs should drop the timedelta mention. The same text is on main, stable/6.0.x and stable/6.1.x.\r\n\r\nPR: https://github.com/django/django/pull/22417",
+        "status": "assigned",
+        "resolution": "",
+        "created_at": "Dec 8, 2026, 5:57:26 AM",
+        "updated_at": "Dec 8, 2026, 5:57:26 AM",
+        "reporter": "driftwright",
+        "owner": "driftwright",
+        "component": "Documentation",
+        "priority": "Normal",
+        "severity": "Normal",
+        "triage_stage": "Unreviewed",
+        "labels": [
+          "Unreviewed"
+        ],
+        "url": "https://code.djangoproject.com/ticket/37590",
+        "pr_url": "https://github.com/django/django/pull/22417",
+        "pr_status": "open",
+        "raw_data": {
+          "id": "37590",
+          "Summary": "Task.run_after docs still say it can be a timedelta",
+          "Type": "Cleanup/optimization",
+          "Status": "assigned",
+          "Component": "Documentation",
+          "Severity": "Normal",
+          "Resolution": "",
+          "Created": "Dec 8, 2026, 5:57:26 AM",
+          "Modified": "Dec 8, 2026, 5:57:26 AM",
+          "Reporter": "driftwright",
+          "Owner": "driftwright",
+          "Triage Stage": "Unreviewed",
+          "Has patch": "0",
+          "Needs tests": "0",
+          "Needs documentation": "0",
+          "UI/UX": "0",
+          "Description": "The reference docs for `Task.run_after` (docs/ref/tasks.txt) still say it \"can be a timedelta, which is used relative to the current time\". Support for a timedelta was intentionally removed (see #36633, closed as wontfix), and passing one now fails in `validate_task` because `run_after` is expected to be a timezone-aware datetime or `None`.\r\n\r\nThe docs should drop the timedelta mention. The same text is on main, stable/6.0.x and stable/6.1.x.\r\n\r\nPR: https://github.com/django/django/pull/22417"
         }
       }
     }
