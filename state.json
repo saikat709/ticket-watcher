@@ -1,7 +1,7 @@
 {
   "sources": {
     "django": {
-      "last_seen_id": 37584
+      "last_seen_id": 37588
     }
   },
   "tracked": {
@@ -5476,6 +5476,206 @@
           "Needs documentation": "0",
           "UI/UX": "0",
           "Description": "The `Query.orderby_issubset_groupby` property is used in `get_aggregation()` to enable an optimization where an ordering can be cleared on the inner query that is being aggregated, like `inner_query.count()`, when it is not meaningful.\r\n\r\nThe optimization doesn't currently work if you use the Expressions API to express the ordering, i.e. with the `OrderBy()` wrapper.\r\n\r\nTo see this, adjust the existing `test_count_preserve_group_by` test to use `OrderBy`, and notice that `resolve_expression()` returns the same `OrderBy()` expression it was given, and so the `OrderBy()` wrapper is tested for membership in `self.group_by`, which will never be true:\r\n\r\n{{{#!py\r\n(Pdb) order_by_set\r\n{OrderBy(Col(aggregation_regress_publisher, aggregation_regress.Publisher.name), descending=True)}\r\n(Pdb) self.group_by\r\n(Col(aggregation_regress_author, aggregation_regress.Author.name), Col(aggregation_regress_publisher, aggregation_regress.Publisher.name))\r\n}}}\r\n\r\nWe should unwrap `OrderBy.expression` before testing membership. Found while testing a [https://github.com/django/django/pull/16681#discussion_r4820506654 a PR] but it dates to 2ce5cb0f7a4618dfdc5f5c10e53e2e9b9543d298."
+        }
+      }
+    },
+    "django:37585": {
+      "source": "django",
+      "ticket_id": 37585,
+      "watcher_issue_number": 244,
+      "status": "assigned",
+      "notification_comment_created": true,
+      "last_checked": "2026-12-08T04:42:35.519432+00:00",
+      "last_updated": "2026-12-08T04:42:35.519432+00:00",
+      "ticket_data": {
+        "id": 37585,
+        "source_id": "django",
+        "title": "Add GeoDjango security considerations page",
+        "description": "Per [https://forum.djangoproject.com/t/qualifying-the-security-posture-of-spatial-libraries-gdal-geos-proj/46357/9 forum post], we need a central place in the docs to communicate the fact that spatial libraries like GEOS and GDAL have different threat models than Django as well as different degrees of security support.\r\n\r\nWe made a start when documenting [https://docs.djangoproject.com/en/dev/ref/contrib/gis/gdal/#security-considerations raster security considerations] but the issue is more general: other geospatial features have other important caveats.\r\n\r\nThe bigger picture around validation is not easy to piece together from release notes attached to a stream of incremental security patches.\r\n\r\nFor instance, the Security Team still gets duplicate reports like \"SSRF still reachable by direct assignment to `RasterField`\", which we closed with this reply:\r\n\r\n> This is addressed in both the release note and the documentation. The change you are suggesting would break real-world projects. The Security Team made a judgment that for this lower-severity impact, release notes & documentation is enough.\r\n\r\n> Direct assignment of untrusted input to raster fields falls on the \"operator responsibility to validate\" side of the line when the impact is only SSRF, given that fetching over the network is in many cases exactly what this feature is supposed to do.\r\n\r\n> Server-side file write from untrusted input, however, is something nobody wants, so we added last resort protections to Django in December's patches.\r\n\r\n> The August CVE for both SSRF/RCE was more serious because it affected lookups on geometry fields (via an optimistic attempt to parse incoming data as raster data). Direct assignment of untrusted data to raster fields is materially different.\r\n\r\n... and this information could be helpful for our users as well.\r\n\r\n----\r\n\r\nWe need information about:\r\n- the mismatched threat model, e.g. the *risk* you take by passing untrusted user input to a spatial analysis library\r\n- the pace of security support offered by those libraries, and where Django provides extra validation/workarounds\r\n- how and when to safely validate user inputs, and why\r\n- which library versions are \"recommended\" for various security fixes (e.g a new column in the spatial library [https://docs.djangoproject.com/en/dev/ref/contrib/gis/install/geolibs/#geospatial-libraries supported version table])\r\n\r\n",
+        "status": "assigned",
+        "resolution": "",
+        "created_at": "Dec 7, 2026, 4:16:03 PM",
+        "updated_at": "Dec 7, 2026, 4:16:03 PM",
+        "reporter": "Jacob Walls",
+        "owner": "Jacob Walls",
+        "component": "Documentation",
+        "priority": "Normal",
+        "severity": "Normal",
+        "triage_stage": "Unreviewed",
+        "labels": [
+          "Unreviewed"
+        ],
+        "url": "https://code.djangoproject.com/ticket/37585",
+        "pr_url": null,
+        "pr_status": null,
+        "raw_data": {
+          "id": "37585",
+          "Summary": "Add GeoDjango security considerations page",
+          "Type": "New feature",
+          "Status": "assigned",
+          "Component": "Documentation",
+          "Severity": "Normal",
+          "Resolution": "",
+          "Created": "Dec 7, 2026, 4:16:03 PM",
+          "Modified": "Dec 7, 2026, 4:16:03 PM",
+          "Reporter": "Jacob Walls",
+          "Owner": "Jacob Walls",
+          "Triage Stage": "Unreviewed",
+          "Has patch": "0",
+          "Needs tests": "0",
+          "Needs documentation": "0",
+          "UI/UX": "0",
+          "Description": "Per [https://forum.djangoproject.com/t/qualifying-the-security-posture-of-spatial-libraries-gdal-geos-proj/46357/9 forum post], we need a central place in the docs to communicate the fact that spatial libraries like GEOS and GDAL have different threat models than Django as well as different degrees of security support.\r\n\r\nWe made a start when documenting [https://docs.djangoproject.com/en/dev/ref/contrib/gis/gdal/#security-considerations raster security considerations] but the issue is more general: other geospatial features have other important caveats.\r\n\r\nThe bigger picture around validation is not easy to piece together from release notes attached to a stream of incremental security patches.\r\n\r\nFor instance, the Security Team still gets duplicate reports like \"SSRF still reachable by direct assignment to `RasterField`\", which we closed with this reply:\r\n\r\n> This is addressed in both the release note and the documentation. The change you are suggesting would break real-world projects. The Security Team made a judgment that for this lower-severity impact, release notes & documentation is enough.\r\n\r\n> Direct assignment of untrusted input to raster fields falls on the \"operator responsibility to validate\" side of the line when the impact is only SSRF, given that fetching over the network is in many cases exactly what this feature is supposed to do.\r\n\r\n> Server-side file write from untrusted input, however, is something nobody wants, so we added last resort protections to Django in December's patches.\r\n\r\n> The August CVE for both SSRF/RCE was more serious because it affected lookups on geometry fields (via an optimistic attempt to parse incoming data as raster data). Direct assignment of untrusted data to raster fields is materially different.\r\n\r\n... and this information could be helpful for our users as well.\r\n\r\n----\r\n\r\nWe need information about:\r\n- the mismatched threat model, e.g. the *risk* you take by passing untrusted user input to a spatial analysis library\r\n- the pace of security support offered by those libraries, and where Django provides extra validation/workarounds\r\n- how and when to safely validate user inputs, and why\r\n- which library versions are \"recommended\" for various security fixes (e.g a new column in the spatial library [https://docs.djangoproject.com/en/dev/ref/contrib/gis/install/geolibs/#geospatial-libraries supported version table])\r\n\r\n"
+        }
+      }
+    },
+    "django:37586": {
+      "source": "django",
+      "ticket_id": 37586,
+      "watcher_issue_number": 245,
+      "status": "new",
+      "notification_comment_created": true,
+      "last_checked": "2026-12-08T04:42:37.104574+00:00",
+      "last_updated": "2026-12-08T04:42:37.104574+00:00",
+      "ticket_data": {
+        "id": 37586,
+        "source_id": "django",
+        "title": "In and Range lookups can't be used with bilateral transforms when exceeding 1000 params on Oracle",
+        "description": "The following test mocks `max_in_list_size`, which in reality only affects Oracle (where the limit is 1000).\r\n\r\nThis `assertCountEqual` should succeed instead of tripping on the `ValueError` that is raised since 1eb6104c5805d55fca4cd6cf9c715521934d45fc to prevent generating incorrect queries.\r\n\r\nThis test was altered in 88a5954e4f3f97e2c19accc14a58ac1d9b2d9dfa to the following:\r\n\r\n{{{#!py\r\n    @skipUnlessDBFeature(\"supports_json_field\")\r\n    def test_values_expression_alias_bilateral_transform_variadic_params(self):\r\n        \"\"\"\r\n        A bilateral transform can return more than a single parameter, which\r\n        the `Lookup.batch_process_rhs` machinery is not designed to adequately\r\n        handle and can result in unbalanced placeholders and parameters that\r\n        could lead to SQL injection vulnerabilities.\r\n        \"\"\"\r\n\r\n        class BilateralFirstChar(Transform, Left):\r\n            bilateral = True\r\n            arity = 2\r\n\r\n            def __init__(self, expression, length=1, **kwargs):\r\n                super().__init__(expression, length, **kwargs)\r\n\r\n        JSONFieldModel.objects.create(data={}, name=\"this\")\r\n        JSONFieldModel.objects.create(data={}, name=\"that\")\r\n        with (\r\n            register_lookup(CharField, BilateralFirstChar, lookup_name=\"firstchar\"),\r\n            mock.patch.object(connection.ops, \"max_in_list_size\", return_value=2),\r\n        ):\r\n            user_query_field = \"data__missing\"\r\n            qs = JSONFieldModel.objects.filter(\r\n                name__firstchar__in=[\"this\", \"that\"]\r\n            ).values(user_query_field, \"name\")\r\n            # This query should work, but currently it trips on a ValueError\r\n            # via zip(..., strict=True) to prevent a parameter deficit.\r\n            with self.assertRaises(ValueError):\r\n                self.assertCountEqual(\r\n                    qs,\r\n                    [\r\n                        {user_query_field: None, \"name\": \"this\"},\r\n                        {user_query_field: None, \"name\": \"that\"},\r\n                    ],\r\n                )\r\n}}}\r\n\r\nWe would like to remove the `assertRaises` and have it pass. More explanation in the commit message for 88a5954e4f3f97e2c19accc14a58ac1d9b2d9dfa.",
+        "status": "new",
+        "resolution": "",
+        "created_at": "Dec 7, 2026, 4:34:15 PM",
+        "updated_at": "Dec 7, 2026, 4:39:33 PM",
+        "reporter": "Jacob Walls",
+        "owner": "",
+        "component": "Database layer (models, ORM)",
+        "priority": "Normal",
+        "severity": "Normal",
+        "triage_stage": "Accepted",
+        "labels": [
+          "Accepted"
+        ],
+        "url": "https://code.djangoproject.com/ticket/37586",
+        "pr_url": null,
+        "pr_status": null,
+        "raw_data": {
+          "id": "37586",
+          "Summary": "In and Range lookups can't be used with bilateral transforms when exceeding 1000 params on Oracle",
+          "Type": "Bug",
+          "Status": "new",
+          "Component": "Database layer (models, ORM)",
+          "Severity": "Normal",
+          "Resolution": "",
+          "Created": "Dec 7, 2026, 4:34:15 PM",
+          "Modified": "Dec 7, 2026, 4:39:33 PM",
+          "Reporter": "Jacob Walls",
+          "Owner": "",
+          "Triage Stage": "Accepted",
+          "Has patch": "0",
+          "Needs tests": "0",
+          "Needs documentation": "0",
+          "UI/UX": "0",
+          "Description": "The following test mocks `max_in_list_size`, which in reality only affects Oracle (where the limit is 1000).\r\n\r\nThis `assertCountEqual` should succeed instead of tripping on the `ValueError` that is raised since 1eb6104c5805d55fca4cd6cf9c715521934d45fc to prevent generating incorrect queries.\r\n\r\nThis test was altered in 88a5954e4f3f97e2c19accc14a58ac1d9b2d9dfa to the following:\r\n\r\n{{{#!py\r\n    @skipUnlessDBFeature(\"supports_json_field\")\r\n    def test_values_expression_alias_bilateral_transform_variadic_params(self):\r\n        \"\"\"\r\n        A bilateral transform can return more than a single parameter, which\r\n        the `Lookup.batch_process_rhs` machinery is not designed to adequately\r\n        handle and can result in unbalanced placeholders and parameters that\r\n        could lead to SQL injection vulnerabilities.\r\n        \"\"\"\r\n\r\n        class BilateralFirstChar(Transform, Left):\r\n            bilateral = True\r\n            arity = 2\r\n\r\n            def __init__(self, expression, length=1, **kwargs):\r\n                super().__init__(expression, length, **kwargs)\r\n\r\n        JSONFieldModel.objects.create(data={}, name=\"this\")\r\n        JSONFieldModel.objects.create(data={}, name=\"that\")\r\n        with (\r\n            register_lookup(CharField, BilateralFirstChar, lookup_name=\"firstchar\"),\r\n            mock.patch.object(connection.ops, \"max_in_list_size\", return_value=2),\r\n        ):\r\n            user_query_field = \"data__missing\"\r\n            qs = JSONFieldModel.objects.filter(\r\n                name__firstchar__in=[\"this\", \"that\"]\r\n            ).values(user_query_field, \"name\")\r\n            # This query should work, but currently it trips on a ValueError\r\n            # via zip(..., strict=True) to prevent a parameter deficit.\r\n            with self.assertRaises(ValueError):\r\n                self.assertCountEqual(\r\n                    qs,\r\n                    [\r\n                        {user_query_field: None, \"name\": \"this\"},\r\n                        {user_query_field: None, \"name\": \"that\"},\r\n                    ],\r\n                )\r\n}}}\r\n\r\nWe would like to remove the `assertRaises` and have it pass. More explanation in the commit message for 88a5954e4f3f97e2c19accc14a58ac1d9b2d9dfa."
+        }
+      }
+    },
+    "django:37587": {
+      "source": "django",
+      "ticket_id": 37587,
+      "watcher_issue_number": 246,
+      "status": "new",
+      "notification_comment_created": true,
+      "last_checked": "2026-12-08T04:42:38.760745+00:00",
+      "last_updated": "2026-12-08T04:42:38.760745+00:00",
+      "ticket_data": {
+        "id": 37587,
+        "source_id": "django",
+        "title": "Tests fail on cloning GTIDs warning with MySQL 26.7 or later",
+        "description": "Running Django's test suite in default parallel mode connecting to MySQL version 26.10 (or anything >= 26.7) will fail with an error about restoring GTIDs from suppressed parts of the database. To reproduce with django-docker-box[#fn1 *]:\r\n\r\n{{{#!console\r\n% MYSQL_VERSION=26.10 docker compose run --rm mysql\r\n...\r\nTesting against Django installed in '/django/source/django' with up to 4 processes\r\n...\r\nCloning test database for alias 'default'...\r\nGot an error on mysqldump when cloning the test database: Warning: A partial dump from a server that has GTIDs will by default include the GTIDs of all transactions, even those that changed suppressed parts of the database. If you don't want to restore GTIDs, pass --set-gtid-purged=OFF. To make a complete dump, pass --all-databases --triggers --routines --events.\r\nWarning: A dump from a server that has GTIDs enabled will by default include the GTIDs of all transactions, even those that were executed during its extraction and might not be represented in the dumped data. This might result in an inconsistent data dump.\r\nIn order to ensure a consistent backup of the database, pass --single-transaction or --lock-all-tables or --source-data.\r\nmysqldump: Got errno 0 on write\r\n}}}\r\n\r\nMySQL 26.7 makes GTID enforcement mandatory. The solution probably involves `--set-gtid-purged=OFF` in test DB cloning, but note that's a MySQL-only feature and won't work with MariaDB.\r\n\r\n(Maybe the docs also need a MySQL note about GTIDs?)\r\n\r\n== Workarounds ==\r\n\r\nEither:\r\n\r\nA) Run tests with `--parallel=1`, which avoids cloning test DBs.\r\n\r\nB) Run tests with this my.cnf (somewhere that the mysql client will find it):\r\n{{{\r\n[mysqldump]\r\nset-gtid-purged=OFF\r\n}}}\r\n\r\n----\r\n[=#fn1 *] If you get a syntax error about `SHOW PACKAGE STATUS`, that's a different problem. Try applying [https://github.com/django/django-docker-box/pull/92 django-docker-box#92] locally first.\r\n",
+        "status": "new",
+        "resolution": "",
+        "created_at": "Dec 7, 2026, 7:16:18 PM",
+        "updated_at": "Dec 7, 2026, 7:16:18 PM",
+        "reporter": "Mike Edmunds",
+        "owner": "",
+        "component": "Database layer (models, ORM)",
+        "priority": "Normal",
+        "severity": "Normal",
+        "triage_stage": "Unreviewed",
+        "labels": [
+          "Unreviewed"
+        ],
+        "url": "https://code.djangoproject.com/ticket/37587",
+        "pr_url": "https://github.com/django/django-docker-box/pull/92",
+        "pr_status": "open",
+        "raw_data": {
+          "id": "37587",
+          "Summary": "Tests fail on cloning GTIDs warning with MySQL 26.7 or later",
+          "Type": "Bug",
+          "Status": "new",
+          "Component": "Database layer (models, ORM)",
+          "Severity": "Normal",
+          "Resolution": "",
+          "Created": "Dec 7, 2026, 7:16:18 PM",
+          "Modified": "Dec 7, 2026, 7:16:18 PM",
+          "Reporter": "Mike Edmunds",
+          "Owner": "",
+          "Triage Stage": "Unreviewed",
+          "Has patch": "0",
+          "Needs tests": "0",
+          "Needs documentation": "0",
+          "UI/UX": "0",
+          "Description": "Running Django's test suite in default parallel mode connecting to MySQL version 26.10 (or anything >= 26.7) will fail with an error about restoring GTIDs from suppressed parts of the database. To reproduce with django-docker-box[#fn1 *]:\r\n\r\n{{{#!console\r\n% MYSQL_VERSION=26.10 docker compose run --rm mysql\r\n...\r\nTesting against Django installed in '/django/source/django' with up to 4 processes\r\n...\r\nCloning test database for alias 'default'...\r\nGot an error on mysqldump when cloning the test database: Warning: A partial dump from a server that has GTIDs will by default include the GTIDs of all transactions, even those that changed suppressed parts of the database. If you don't want to restore GTIDs, pass --set-gtid-purged=OFF. To make a complete dump, pass --all-databases --triggers --routines --events.\r\nWarning: A dump from a server that has GTIDs enabled will by default include the GTIDs of all transactions, even those that were executed during its extraction and might not be represented in the dumped data. This might result in an inconsistent data dump.\r\nIn order to ensure a consistent backup of the database, pass --single-transaction or --lock-all-tables or --source-data.\r\nmysqldump: Got errno 0 on write\r\n}}}\r\n\r\nMySQL 26.7 makes GTID enforcement mandatory. The solution probably involves `--set-gtid-purged=OFF` in test DB cloning, but note that's a MySQL-only feature and won't work with MariaDB.\r\n\r\n(Maybe the docs also need a MySQL note about GTIDs?)\r\n\r\n== Workarounds ==\r\n\r\nEither:\r\n\r\nA) Run tests with `--parallel=1`, which avoids cloning test DBs.\r\n\r\nB) Run tests with this my.cnf (somewhere that the mysql client will find it):\r\n{{{\r\n[mysqldump]\r\nset-gtid-purged=OFF\r\n}}}\r\n\r\n----\r\n[=#fn1 *] If you get a syntax error about `SHOW PACKAGE STATUS`, that's a different problem. Try applying [https://github.com/django/django-docker-box/pull/92 django-docker-box#92] locally first.\r\n"
+        }
+      }
+    },
+    "django:37588": {
+      "source": "django",
+      "ticket_id": 37588,
+      "watcher_issue_number": 247,
+      "status": "assigned",
+      "notification_comment_created": true,
+      "last_checked": "2026-12-08T04:42:40.224284+00:00",
+      "last_updated": "2026-12-08T04:42:40.224284+00:00",
+      "ticket_data": {
+        "id": 37588,
+        "source_id": "django",
+        "title": "Parallel test runner misattributes setUpClass()/tearDownClass() skips to test methods",
+        "description": "I noticed an inconsistency in how Django's test runner reports skips raised in `setUpClass()` and `tearDownClass()` when running tests in parallel.\r\n\r\nIn a serial run, unittest correctly reports the name of the skipped fixture. In a parallel run, the skip is instead attributed to an individual test method.\r\n\r\nFor `setUpClass()`, the last test method in the class is reported as skipped, even though it never started. For `tearDownClass()`, the last executed test is reported twice, once as passed and once as skipped.\r\n\r\nThe test and skip counts are still correct, but the reported identities are not.\r\n\r\n Steps to reproduce:\r\n\r\nCreate `tests/fixture_skip_repro.py` with the following:\r\n\r\n{{{#!python\r\nimport unittest\r\n\r\nfrom django.test import SimpleTestCase\r\n\r\n\r\nclass SetUpClassSkipTests(SimpleTestCase):\r\n    @classmethod\r\n    def setUpClass(cls):\r\n        raise unittest.SkipTest(\"setUpClass skip\")\r\n\r\n    def test_one(self):\r\n        pass\r\n\r\n    def test_two(self):\r\n        pass\r\n\r\n\r\nclass TearDownClassSkipTests(SimpleTestCase):\r\n    @classmethod\r\n    def tearDownClass(cls):\r\n        super().tearDownClass()\r\n        raise unittest.SkipTest(\"tearDownClass skip\")\r\n\r\n    def test_one(self):\r\n        pass\r\n}}}\r\n\r\nFrom the `tests` directory, run:\r\n\r\n`./runtests.py fixture_skip_repro --parallel=1 -v 2`\r\n\r\nSerial output:\r\n\r\n{{{\r\nsetUpClass (fixture_skip_repro.SetUpClassSkipTests) ... skipped 'setUpClass skip'\r\ntest_one (fixture_skip_repro.TearDownClassSkipTests.test_one) ... ok\r\ntearDownClass (fixture_skip_repro.TearDownClassSkipTests) ... skipped 'tearDownClass skip'\r\n}}}\r\n\r\nNow run:\r\n\r\n`./runtests.py fixture_skip_repro --parallel=2 -v 2`\r\n\r\nParallel output:\r\n\r\n{{{\r\ntest_two (fixture_skip_repro.SetUpClassSkipTests.test_two) ... skipped 'setUpClass skip'\r\ntest_one (fixture_skip_repro.TearDownClassSkipTests.test_one) ... ok\r\ntest_one (fixture_skip_repro.TearDownClassSkipTests.test_one) ... skipped 'tearDownClass skip'\r\n}}}\r\n\r\nBoth runs finish with `Ran 1 test` and `OK (skipped=2)`.\r\n\r\nThis was reproduced on `main` using Windows, Python 3.13 and SQLite. The same behaviour was reproduced on the 5.2, 6.0 and 6.1 stable branches using a similar test module.\r\n\r\nCause :\r\n\r\n`RemoteTestResult.addSkip()` records the test index and skip reason without preserving the identity of the `_ErrorHolder`.\r\n\r\nWhen `ParallelTestSuite.handle_event()` processes the event, it looks up `tests[test_index]`. For a `setUpClass()` skip, the index is still `-1`, so it selects the last test in the class. For a `tearDownClass()` skip, it selects the last executed test.\r\n\r\nA similar issue with errors was fixed in #35849. There was also a [https://github.com/django/django/pull/18695#issuecomment-2430803889 discussion about handling skips] in PR #18695. It was considered unnecessary at the time, but as the reproduction above shows, unittest does report fixture skips in verbose serial output.\r\n\r\nThis also affects custom result classes, which receive the wrong test object through `addSkip()`.\r\n\r\nProposed fix:\r\n\r\nThe same approach used for fixture errors can be applied here: preserve the `_ErrorHolder` ID in the skip event and reconstruct the holder when replaying it. Ordinary test skips can continue using the existing event format.\r\n\r\nI have a patch with two regression tests covering both setup and teardown skips and would be happy to open a PR.\r\n\r\nAI assistance: OpenAI Codex assisted with research ; Claude Code assisted with implementation",
+        "status": "assigned",
+        "resolution": "",
+        "created_at": "Dec 7, 2026, 9:57:37 PM",
+        "updated_at": "Dec 7, 2026, 10:19:17 PM",
+        "reporter": "Christdh",
+        "owner": "Christdh",
+        "component": "Testing framework",
+        "priority": "Normal",
+        "severity": "Normal",
+        "triage_stage": "Unreviewed",
+        "labels": [
+          "Unreviewed"
+        ],
+        "url": "https://code.djangoproject.com/ticket/37588",
+        "pr_url": "https://github.com/django/django/pull/18695",
+        "pr_status": "merged",
+        "raw_data": {
+          "id": "37588",
+          "Summary": "Parallel test runner misattributes setUpClass()/tearDownClass() skips to test methods",
+          "Type": "Bug",
+          "Status": "assigned",
+          "Component": "Testing framework",
+          "Severity": "Normal",
+          "Resolution": "",
+          "Created": "Dec 7, 2026, 9:57:37 PM",
+          "Modified": "Dec 7, 2026, 10:19:17 PM",
+          "Reporter": "Christdh",
+          "Owner": "Christdh",
+          "Triage Stage": "Unreviewed",
+          "Has patch": "0",
+          "Needs tests": "0",
+          "Needs documentation": "0",
+          "UI/UX": "0",
+          "Description": "I noticed an inconsistency in how Django's test runner reports skips raised in `setUpClass()` and `tearDownClass()` when running tests in parallel.\r\n\r\nIn a serial run, unittest correctly reports the name of the skipped fixture. In a parallel run, the skip is instead attributed to an individual test method.\r\n\r\nFor `setUpClass()`, the last test method in the class is reported as skipped, even though it never started. For `tearDownClass()`, the last executed test is reported twice, once as passed and once as skipped.\r\n\r\nThe test and skip counts are still correct, but the reported identities are not.\r\n\r\n Steps to reproduce:\r\n\r\nCreate `tests/fixture_skip_repro.py` with the following:\r\n\r\n{{{#!python\r\nimport unittest\r\n\r\nfrom django.test import SimpleTestCase\r\n\r\n\r\nclass SetUpClassSkipTests(SimpleTestCase):\r\n    @classmethod\r\n    def setUpClass(cls):\r\n        raise unittest.SkipTest(\"setUpClass skip\")\r\n\r\n    def test_one(self):\r\n        pass\r\n\r\n    def test_two(self):\r\n        pass\r\n\r\n\r\nclass TearDownClassSkipTests(SimpleTestCase):\r\n    @classmethod\r\n    def tearDownClass(cls):\r\n        super().tearDownClass()\r\n        raise unittest.SkipTest(\"tearDownClass skip\")\r\n\r\n    def test_one(self):\r\n        pass\r\n}}}\r\n\r\nFrom the `tests` directory, run:\r\n\r\n`./runtests.py fixture_skip_repro --parallel=1 -v 2`\r\n\r\nSerial output:\r\n\r\n{{{\r\nsetUpClass (fixture_skip_repro.SetUpClassSkipTests) ... skipped 'setUpClass skip'\r\ntest_one (fixture_skip_repro.TearDownClassSkipTests.test_one) ... ok\r\ntearDownClass (fixture_skip_repro.TearDownClassSkipTests) ... skipped 'tearDownClass skip'\r\n}}}\r\n\r\nNow run:\r\n\r\n`./runtests.py fixture_skip_repro --parallel=2 -v 2`\r\n\r\nParallel output:\r\n\r\n{{{\r\ntest_two (fixture_skip_repro.SetUpClassSkipTests.test_two) ... skipped 'setUpClass skip'\r\ntest_one (fixture_skip_repro.TearDownClassSkipTests.test_one) ... ok\r\ntest_one (fixture_skip_repro.TearDownClassSkipTests.test_one) ... skipped 'tearDownClass skip'\r\n}}}\r\n\r\nBoth runs finish with `Ran 1 test` and `OK (skipped=2)`.\r\n\r\nThis was reproduced on `main` using Windows, Python 3.13 and SQLite. The same behaviour was reproduced on the 5.2, 6.0 and 6.1 stable branches using a similar test module.\r\n\r\nCause :\r\n\r\n`RemoteTestResult.addSkip()` records the test index and skip reason without preserving the identity of the `_ErrorHolder`.\r\n\r\nWhen `ParallelTestSuite.handle_event()` processes the event, it looks up `tests[test_index]`. For a `setUpClass()` skip, the index is still `-1`, so it selects the last test in the class. For a `tearDownClass()` skip, it selects the last executed test.\r\n\r\nA similar issue with errors was fixed in #35849. There was also a [https://github.com/django/django/pull/18695#issuecomment-2430803889 discussion about handling skips] in PR #18695. It was considered unnecessary at the time, but as the reproduction above shows, unittest does report fixture skips in verbose serial output.\r\n\r\nThis also affects custom result classes, which receive the wrong test object through `addSkip()`.\r\n\r\nProposed fix:\r\n\r\nThe same approach used for fixture errors can be applied here: preserve the `_ErrorHolder` ID in the skip event and reconstruct the holder when replaying it. Ordinary test skips can continue using the existing event format.\r\n\r\nI have a patch with two regression tests covering both setup and teardown skips and would be happy to open a PR.\r\n\r\nAI assistance: OpenAI Codex assisted with research ; Claude Code assisted with implementation"
         }
       }
     }
