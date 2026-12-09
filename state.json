@@ -1,7 +1,7 @@
 {
   "sources": {
     "django": {
-      "last_seen_id": 37590
+      "last_seen_id": 37592
     }
   },
   "tracked": {
@@ -5776,6 +5776,106 @@
           "Needs documentation": "0",
           "UI/UX": "0",
           "Description": "The reference docs for `Task.run_after` (docs/ref/tasks.txt) still say it \"can be a timedelta, which is used relative to the current time\". Support for a timedelta was intentionally removed (see #36633, closed as wontfix), and passing one now fails in `validate_task` because `run_after` is expected to be a timezone-aware datetime or `None`.\r\n\r\nThe docs should drop the timedelta mention. The same text is on main, stable/6.0.x and stable/6.1.x.\r\n\r\nPR: https://github.com/django/django/pull/22417"
+        }
+      }
+    },
+    "django:37591": {
+      "source": "django",
+      "ticket_id": 37591,
+      "watcher_issue_number": 250,
+      "status": "assigned",
+      "notification_comment_created": true,
+      "last_checked": "2026-12-09T01:58:08.420980+00:00",
+      "last_updated": "2026-12-09T01:58:08.420980+00:00",
+      "ticket_data": {
+        "id": 37591,
+        "source_id": "django",
+        "title": "`uri_to_iri()` does not decode percent-encoded ASCII digits",
+        "description": "`django.utils.encoding.uri_to_iri()` does not decode percent-encoded ASCII digits, even though digits are part of the unreserved character set defined in RFC 3986.\r\n\r\nThe `_ascii_ranges` lookup table in `django/utils/encoding.py` includes uppercase letters, lowercase letters, and certain punctuation characters, but omits the ASCII digit range (`0-9`, decimal values 48-57).\r\n\r\nAs a result, percent-encoded digits remain encoded instead of being converted to their corresponding characters.\r\n\r\nFor example:\r\n\r\n{{{\r\nfrom django.utils.encoding import uri_to_iri\r\n\r\nuri_to_iri(\"/%41\")              # \"/A\"\r\nuri_to_iri(\"/%30\")              # \"/%30\"\r\nuri_to_iri(\"/%32%30%32%34/\")    # \"/%32%30%32%34/\"\r\nuri_to_iri(\"%30\")               # \"%30\"\r\n}}}\r\n\r\nThe expected results are:\r\n\r\n{{{\r\nuri_to_iri(\"/%41\")              # \"/A\"\r\nuri_to_iri(\"/%30\")              # \"/0\"\r\nuri_to_iri(\"/%32%30%32%34/\")    # \"/2024/\"\r\nuri_to_iri(\"%30\")               # \"0\"\r\n}}}\r\n\r\nAccording to RFC 3986 \u00a72.3, the unreserved character set consists of:\r\n\r\n- ALPHA (`A-Z`, `a-z`)\r\n- DIGIT (`0-9`)\r\n- `-`\r\n- `.`\r\n- `_`\r\n- `~`\r\n\r\nRFC 3987 \u00a73.2 step 2 also specifies decoding percent-encoded unreserved characters when converting URIs to IRIs.\r\n\r\nThe current implementation handles letters and the permitted punctuation characters but misses digits, resulting in inconsistent decoding behavior.\r\n\r\nThe same behavior should apply regardless of whether hexadecimal digits in the percent-encoded sequence use uppercase or lowercase. The existing hexadecimal lookup mechanism already supports both forms.\r\n\r\n**Proposed fix**\r\n\r\nAdd `range(48, 58)` to `_ascii_ranges` in `django/utils/encoding.py` so that percent-encoded ASCII digits are decoded consistently with the other unreserved characters.\r\n\r\n**Regression tests**\r\n\r\nAdd regression coverage to the existing `uri_to_iri()` tests, including:\r\n\r\n{{{\r\n(\"/%30/\", \"/0/\"),\r\n(\"/%32%30%32%34/\", \"/2024/\"),\r\n(\"/%41%31/\", \"/A1/\"),\r\n}}}\r\n\r\nAlso verify that existing behavior for reserved characters, spaces, and invalid UTF-8 sequences remains unchanged.\r\n\r\nThis should be a minimal change that brings `uri_to_iri()` into compliance with the expected handling of percent-encoded unreserved characters.",
+        "status": "assigned",
+        "resolution": "",
+        "created_at": "Dec 8, 2026, 10:41:42 AM",
+        "updated_at": "Dec 8, 2026, 10:41:42 AM",
+        "reporter": "Patel Namraa",
+        "owner": "Patel Namraa",
+        "component": "Utilities",
+        "priority": "Normal",
+        "severity": "Normal",
+        "triage_stage": "Unreviewed",
+        "labels": [
+          "Unreviewed"
+        ],
+        "url": "https://code.djangoproject.com/ticket/37591",
+        "pr_url": null,
+        "pr_status": null,
+        "raw_data": {
+          "id": "37591",
+          "Summary": "`uri_to_iri()` does not decode percent-encoded ASCII digits",
+          "Type": "Bug",
+          "Status": "assigned",
+          "Component": "Utilities",
+          "Severity": "Normal",
+          "Resolution": "",
+          "Created": "Dec 8, 2026, 10:41:42 AM",
+          "Modified": "Dec 8, 2026, 10:41:42 AM",
+          "Reporter": "Patel Namraa",
+          "Owner": "Patel Namraa",
+          "Triage Stage": "Unreviewed",
+          "Has patch": "0",
+          "Needs tests": "0",
+          "Needs documentation": "0",
+          "UI/UX": "0",
+          "Description": "`django.utils.encoding.uri_to_iri()` does not decode percent-encoded ASCII digits, even though digits are part of the unreserved character set defined in RFC 3986.\r\n\r\nThe `_ascii_ranges` lookup table in `django/utils/encoding.py` includes uppercase letters, lowercase letters, and certain punctuation characters, but omits the ASCII digit range (`0-9`, decimal values 48-57).\r\n\r\nAs a result, percent-encoded digits remain encoded instead of being converted to their corresponding characters.\r\n\r\nFor example:\r\n\r\n{{{\r\nfrom django.utils.encoding import uri_to_iri\r\n\r\nuri_to_iri(\"/%41\")              # \"/A\"\r\nuri_to_iri(\"/%30\")              # \"/%30\"\r\nuri_to_iri(\"/%32%30%32%34/\")    # \"/%32%30%32%34/\"\r\nuri_to_iri(\"%30\")               # \"%30\"\r\n}}}\r\n\r\nThe expected results are:\r\n\r\n{{{\r\nuri_to_iri(\"/%41\")              # \"/A\"\r\nuri_to_iri(\"/%30\")              # \"/0\"\r\nuri_to_iri(\"/%32%30%32%34/\")    # \"/2024/\"\r\nuri_to_iri(\"%30\")               # \"0\"\r\n}}}\r\n\r\nAccording to RFC 3986 \u00a72.3, the unreserved character set consists of:\r\n\r\n- ALPHA (`A-Z`, `a-z`)\r\n- DIGIT (`0-9`)\r\n- `-`\r\n- `.`\r\n- `_`\r\n- `~`\r\n\r\nRFC 3987 \u00a73.2 step 2 also specifies decoding percent-encoded unreserved characters when converting URIs to IRIs.\r\n\r\nThe current implementation handles letters and the permitted punctuation characters but misses digits, resulting in inconsistent decoding behavior.\r\n\r\nThe same behavior should apply regardless of whether hexadecimal digits in the percent-encoded sequence use uppercase or lowercase. The existing hexadecimal lookup mechanism already supports both forms.\r\n\r\n**Proposed fix**\r\n\r\nAdd `range(48, 58)` to `_ascii_ranges` in `django/utils/encoding.py` so that percent-encoded ASCII digits are decoded consistently with the other unreserved characters.\r\n\r\n**Regression tests**\r\n\r\nAdd regression coverage to the existing `uri_to_iri()` tests, including:\r\n\r\n{{{\r\n(\"/%30/\", \"/0/\"),\r\n(\"/%32%30%32%34/\", \"/2024/\"),\r\n(\"/%41%31/\", \"/A1/\"),\r\n}}}\r\n\r\nAlso verify that existing behavior for reserved characters, spaces, and invalid UTF-8 sequences remains unchanged.\r\n\r\nThis should be a minimal change that brings `uri_to_iri()` into compliance with the expected handling of percent-encoded unreserved characters."
+        }
+      }
+    },
+    "django:37592": {
+      "source": "django",
+      "ticket_id": 37592,
+      "watcher_issue_number": 251,
+      "status": "assigned",
+      "notification_comment_created": true,
+      "last_checked": "2026-12-09T01:58:10.210859+00:00",
+      "last_updated": "2026-12-09T01:58:10.210859+00:00",
+      "ticket_data": {
+        "id": 37592,
+        "source_id": "django",
+        "title": "QuerySet.in_bulk() batching ignores existing query parameters",
+        "description": "`QuerySet.in_bulk()` does not account for SQL parameters contributed by the existing queryset when calculating its batch size. This can cause queries to exceed the database's parameter limit.\r\n\r\n== Steps to reproduce ==\r\n\r\nUsing SQLite, a queryset containing an existing filter can exceed the parameter limit when the number of supplied IDs reaches that limit.\r\n\r\n{{{\r\nimport sqlite3\r\nfrom django.db import connection\r\n\r\n# Record is a model with a category CharField.\r\nids = list(Record.objects.values_list(\"pk\", flat=True)[:16])\r\n\r\nraw_connection = connection.connection\r\nold_limit = raw_connection.setlimit(\r\n    sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, 16\r\n)\r\n\r\ntry:\r\n    Record.objects.filter(category=\"valid\").in_bulk(ids)\r\nfinally:\r\n    raw_connection.setlimit(\r\n        sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, old_limit\r\n    )\r\n}}}\r\n\r\nThis example assumes at least 16 existing records.\r\n\r\n== Actual behaviour ==\r\n\r\nThe generated SQL contains 17 parameters, exceeding the configured limit of 16 and raising:\r\n\r\n{{{\r\ndjango.db.utils.OperationalError: too many SQL variables\r\n}}}\r\n\r\n== Expected behaviour ==\r\n\r\n`in_bulk()` should account for existing query parameters when determining its batch size.\r\n\r\n== Investigation ==\r\n\r\nTested against Django main (commit `772fe0ac78`) using SQLite 3.54.1.\r\n\r\nI reproduced the issue with existing filters, multiple filters, alternative unique fields and parameterized annotations.\r\n\r\nAn experimental parameter-aware batching implementation resolved all 11 failing scenarios across 20 verification cases. The extended ORM test suite also completed without unexpected failures.\r\n\r\nThe experimental implementation currently introduces additional SQL compilation overhead, which requires further refinement before submitting a patch.\r\n\r\nAI disclosure: I used Claude to help understand the existing implementation, write regression tests. But I have reviewed the changes on my own, understood the actual implementation and verified the results through local testing.",
+        "status": "assigned",
+        "resolution": "",
+        "created_at": "Dec 8, 2026, 4:11:31 PM",
+        "updated_at": "Dec 8, 2026, 4:14:15 PM",
+        "reporter": "Vivin Anitha Thambidurai",
+        "owner": "Vivin Anitha Thambidurai",
+        "component": "Database layer (models, ORM)",
+        "priority": "Normal",
+        "severity": "Normal",
+        "triage_stage": "Unreviewed",
+        "labels": [
+          "Unreviewed"
+        ],
+        "url": "https://code.djangoproject.com/ticket/37592",
+        "pr_url": null,
+        "pr_status": null,
+        "raw_data": {
+          "id": "37592",
+          "Summary": "QuerySet.in_bulk() batching ignores existing query parameters",
+          "Type": "Bug",
+          "Status": "assigned",
+          "Component": "Database layer (models, ORM)",
+          "Severity": "Normal",
+          "Resolution": "",
+          "Created": "Dec 8, 2026, 4:11:31 PM",
+          "Modified": "Dec 8, 2026, 4:14:15 PM",
+          "Reporter": "Vivin Anitha Thambidurai",
+          "Owner": "Vivin Anitha Thambidurai",
+          "Triage Stage": "Unreviewed",
+          "Has patch": "0",
+          "Needs tests": "0",
+          "Needs documentation": "0",
+          "UI/UX": "0",
+          "Description": "`QuerySet.in_bulk()` does not account for SQL parameters contributed by the existing queryset when calculating its batch size. This can cause queries to exceed the database's parameter limit.\r\n\r\n== Steps to reproduce ==\r\n\r\nUsing SQLite, a queryset containing an existing filter can exceed the parameter limit when the number of supplied IDs reaches that limit.\r\n\r\n{{{\r\nimport sqlite3\r\nfrom django.db import connection\r\n\r\n# Record is a model with a category CharField.\r\nids = list(Record.objects.values_list(\"pk\", flat=True)[:16])\r\n\r\nraw_connection = connection.connection\r\nold_limit = raw_connection.setlimit(\r\n    sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, 16\r\n)\r\n\r\ntry:\r\n    Record.objects.filter(category=\"valid\").in_bulk(ids)\r\nfinally:\r\n    raw_connection.setlimit(\r\n        sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, old_limit\r\n    )\r\n}}}\r\n\r\nThis example assumes at least 16 existing records.\r\n\r\n== Actual behaviour ==\r\n\r\nThe generated SQL contains 17 parameters, exceeding the configured limit of 16 and raising:\r\n\r\n{{{\r\ndjango.db.utils.OperationalError: too many SQL variables\r\n}}}\r\n\r\n== Expected behaviour ==\r\n\r\n`in_bulk()` should account for existing query parameters when determining its batch size.\r\n\r\n== Investigation ==\r\n\r\nTested against Django main (commit `772fe0ac78`) using SQLite 3.54.1.\r\n\r\nI reproduced the issue with existing filters, multiple filters, alternative unique fields and parameterized annotations.\r\n\r\nAn experimental parameter-aware batching implementation resolved all 11 failing scenarios across 20 verification cases. The extended ORM test suite also completed without unexpected failures.\r\n\r\nThe experimental implementation currently introduces additional SQL compilation overhead, which requires further refinement before submitting a patch.\r\n\r\nAI disclosure: I used Claude to help understand the existing implementation, write regression tests. But I have reviewed the changes on my own, understood the actual implementation and verified the results through local testing."
         }
       }
     }
