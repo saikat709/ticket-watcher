@@ -1,7 +1,7 @@
 {
   "sources": {
     "django": {
-      "last_seen_id": 37595
+      "last_seen_id": 37597
     }
   },
   "tracked": {
@@ -6027,6 +6027,106 @@
           "Needs documentation": "0",
           "UI/UX": "0",
           "Description": "When a directive in `SECURE_CSP` or `SECURE_CSP_REPORT_ONLY` is an empty list, tuple, or set, `django.utils.csp.build_policy()` omits it from the header:\r\n\r\n{{{#!python\r\n>>> from django.utils.csp import CSP, build_policy\r\n>>> build_policy({\"default-src\": [CSP.SELF], \"frame-ancestors\": []})\r\n\"default-src 'self'\"\r\n}}}\r\n\r\nThis can easily happen when the value is computed:\r\n\r\n{{{#!python\r\nSECURE_CSP = {\r\n    \"default-src\": [CSP.SELF],\r\n    \"frame-ancestors\": os.environ.get(\"ALLOWED_EMBEDDERS\", \"\").split(),\r\n}\r\n}}}\r\n\r\nWith no embedders configured, the developer may expect the CSP directive to be enforced, but instead it is dropped. Since `frame-ancestors`, `form-action` and `base-uri` do not fall back to `default-src`, the policy no longer restricts framing. Framing is then unrestricted if `XFrameOptionsMiddleware` is disabled or exempted, while `form-action` and `base-uri` have no separate middleware safeguard. This behavior is not reported in the browser's developer tools and not described in the documentation.\r\n\r\nChanging the directive value to `'none'` is not an option because it would be wrong for directives such as `report-uri` or `sandbox`.\r\n\r\nProposal:\r\n\r\n * Document how empty lists, tuples, and sets, as well as `None`, `False`, and `True`, are handled for CSP directives in `docs/ref/settings.txt`.\r\n * Add a system check under `Tags.security`, in the style of `security.W027`, that warns for each directive in `SECURE_CSP` or `SECURE_CSP_REPORT_ONLY` whose value is an empty list, tuple or set while `ContentSecurityPolicyMiddleware` is enabled. The check would also warn for a directive that is empty on purpose, such as `\"report-uri\": []`, until it is set to `None`.\r\n\r\nRelated tickets: #37395, #37567, #37084.\r\n\r\nI would like to submit a patch if this ticket is accepted.\r\n\r\nAI disclosure: I used Claude Fable 5.2 (in Claude Code) to inspect the issue and Gemini 4 Neon (in Antigravity) to review it. I have personally checked the code and verified the behavior."
+        }
+      }
+    },
+    "django:37596": {
+      "source": "django",
+      "ticket_id": 37596,
+      "watcher_issue_number": 255,
+      "status": "new",
+      "notification_comment_created": true,
+      "last_checked": "2026-12-10T21:06:07.533237+00:00",
+      "last_updated": "2026-12-10T21:06:07.533237+00:00",
+      "ticket_data": {
+        "id": 37596,
+        "source_id": "django",
+        "title": "Admin facet counts are inflated for list filters on multi-valued relationships",
+        "description": "With facets shown (`ModelAdmin.show_facets`), the count next to each choice of a `list_filter` that follows a multi-valued relationship (a reverse `ForeignKey` or a `ManyToManyField`) counts one object once per matching related row. The changelist itself is right: clicking the choice lists fewer objects than its count said.\r\n\r\nThe built-in field filters build their facets as conditional counts over the changelist queryset, for example in `BooleanFieldListFilter`:\r\n\r\n{{{#!python\r\nmodels.Count(pk_attname, filter=models.Q(**{self.field_path: True}))\r\n}}}\r\n\r\nWhen `field_path` crosses a multi-valued relationship, this aggregate joins the relation, and `Count` without `distinct` counts the joined rows. `ChangeList.get_filters()` already runs `lookup_spawns_duplicates()` on the same field paths to decide whether the results need `.distinct()`, but `get_facet_counts()` doesn't use it.\r\n\r\n=== Steps to reproduce ===\r\n\r\n{{{#!python\r\nclass Article(models.Model):\r\n    title = models.CharField(max_length=20)\r\n\r\n\r\nclass Comment(models.Model):\r\n    article = models.ForeignKey(Article, models.CASCADE)\r\n    approved = models.BooleanField()\r\n\r\n\r\n@admin.register(Article)\r\nclass ArticleAdmin(admin.ModelAdmin):\r\n    list_filter = [\"comment__approved\", (\"comment\", admin.EmptyFieldListFilter)]\r\n    show_facets = admin.ShowFacets.ALWAYS\r\n}}}\r\n\r\n{{{#!python\r\nArticle.objects.create(title=\"no comments\")\r\none = Article.objects.create(title=\"one comment\")\r\nComment.objects.create(article=one, approved=True)\r\nthree = Article.objects.create(title=\"three comments\")\r\nfor approved in (True, True, False):\r\n    Comment.objects.create(article=three, approved=approved)\r\n}}}\r\n\r\nOpen the Article changelist:\r\n\r\n||= Choice =||= Facet shown =||= Articles listed when selected =||\r\n|| By comment approved: Yes || 3 || 2 ||\r\n|| By comment approved: No || 1 || 1 ||\r\n|| By comment: Not empty || 4 || 2 ||\r\n|| By comment: Empty || 1 || 1 ||\r\n\r\nOn a larger dataset the gap grows with the number of related rows per object: on about 30 000 objects with 170 000 related rows, a `related__status` choice showed 122 085 where 27 049 objects match.\r\n\r\nReproduced on 6.1.4. The `get_facet_counts()` methods on `main` are unchanged, so every `FieldListFilter` subclass with facets is affected (`RelatedFieldListFilter`, `BooleanFieldListFilter`, `ChoicesFieldListFilter`, `DateFieldListFilter`, `AllValuesFieldListFilter`, `EmptyFieldListFilter`), since facets were added in 5.0. `SimpleListFilter` is not affected: its default counts `pk__in` the filtered queryset.\r\n\r\n=== Suggested fix ===\r\n\r\nCount distinct primary keys only when the field path spawns duplicates, in each `FieldListFilter.get_facet_counts()`:\r\n\r\n{{{#!python\r\ndistinct = lookup_spawns_duplicates(filtered_qs.model._meta, self.field_path)\r\nmodels.Count(pk_attname, filter=..., distinct=distinct)\r\n}}}\r\n\r\nPatching `BooleanFieldListFilter` and `EmptyFieldListFilter` this way makes the example above show Yes (2) and Not empty (2).\r\n\r\nThe condition matters for performance: on PostgreSQL with a 110 000-row table, `COUNT(DISTINCT)` made a 32-choice facet aggregate on a plain column go from 22 ms to 178 ms, so it should only apply when the path is multi-valued.\r\n",
+        "status": "new",
+        "resolution": "",
+        "created_at": "Dec 10, 2026, 6:37:57 AM",
+        "updated_at": "Dec 10, 2026, 6:37:57 AM",
+        "reporter": "ldeluigi",
+        "owner": "",
+        "component": "contrib.admin",
+        "priority": "Normal",
+        "severity": "Normal",
+        "triage_stage": "Unreviewed",
+        "labels": [
+          "Unreviewed"
+        ],
+        "url": "https://code.djangoproject.com/ticket/37596",
+        "pr_url": null,
+        "pr_status": null,
+        "raw_data": {
+          "id": "37596",
+          "Summary": "Admin facet counts are inflated for list filters on multi-valued relationships",
+          "Type": "Bug",
+          "Status": "new",
+          "Component": "contrib.admin",
+          "Severity": "Normal",
+          "Resolution": "",
+          "Created": "Dec 10, 2026, 6:37:57 AM",
+          "Modified": "Dec 10, 2026, 6:37:57 AM",
+          "Reporter": "ldeluigi",
+          "Owner": "",
+          "Triage Stage": "Unreviewed",
+          "Has patch": "0",
+          "Needs tests": "0",
+          "Needs documentation": "0",
+          "UI/UX": "0",
+          "Description": "With facets shown (`ModelAdmin.show_facets`), the count next to each choice of a `list_filter` that follows a multi-valued relationship (a reverse `ForeignKey` or a `ManyToManyField`) counts one object once per matching related row. The changelist itself is right: clicking the choice lists fewer objects than its count said.\r\n\r\nThe built-in field filters build their facets as conditional counts over the changelist queryset, for example in `BooleanFieldListFilter`:\r\n\r\n{{{#!python\r\nmodels.Count(pk_attname, filter=models.Q(**{self.field_path: True}))\r\n}}}\r\n\r\nWhen `field_path` crosses a multi-valued relationship, this aggregate joins the relation, and `Count` without `distinct` counts the joined rows. `ChangeList.get_filters()` already runs `lookup_spawns_duplicates()` on the same field paths to decide whether the results need `.distinct()`, but `get_facet_counts()` doesn't use it.\r\n\r\n=== Steps to reproduce ===\r\n\r\n{{{#!python\r\nclass Article(models.Model):\r\n    title = models.CharField(max_length=20)\r\n\r\n\r\nclass Comment(models.Model):\r\n    article = models.ForeignKey(Article, models.CASCADE)\r\n    approved = models.BooleanField()\r\n\r\n\r\n@admin.register(Article)\r\nclass ArticleAdmin(admin.ModelAdmin):\r\n    list_filter = [\"comment__approved\", (\"comment\", admin.EmptyFieldListFilter)]\r\n    show_facets = admin.ShowFacets.ALWAYS\r\n}}}\r\n\r\n{{{#!python\r\nArticle.objects.create(title=\"no comments\")\r\none = Article.objects.create(title=\"one comment\")\r\nComment.objects.create(article=one, approved=True)\r\nthree = Article.objects.create(title=\"three comments\")\r\nfor approved in (True, True, False):\r\n    Comment.objects.create(article=three, approved=approved)\r\n}}}\r\n\r\nOpen the Article changelist:\r\n\r\n||= Choice =||= Facet shown =||= Articles listed when selected =||\r\n|| By comment approved: Yes || 3 || 2 ||\r\n|| By comment approved: No || 1 || 1 ||\r\n|| By comment: Not empty || 4 || 2 ||\r\n|| By comment: Empty || 1 || 1 ||\r\n\r\nOn a larger dataset the gap grows with the number of related rows per object: on about 30 000 objects with 170 000 related rows, a `related__status` choice showed 122 085 where 27 049 objects match.\r\n\r\nReproduced on 6.1.4. The `get_facet_counts()` methods on `main` are unchanged, so every `FieldListFilter` subclass with facets is affected (`RelatedFieldListFilter`, `BooleanFieldListFilter`, `ChoicesFieldListFilter`, `DateFieldListFilter`, `AllValuesFieldListFilter`, `EmptyFieldListFilter`), since facets were added in 5.0. `SimpleListFilter` is not affected: its default counts `pk__in` the filtered queryset.\r\n\r\n=== Suggested fix ===\r\n\r\nCount distinct primary keys only when the field path spawns duplicates, in each `FieldListFilter.get_facet_counts()`:\r\n\r\n{{{#!python\r\ndistinct = lookup_spawns_duplicates(filtered_qs.model._meta, self.field_path)\r\nmodels.Count(pk_attname, filter=..., distinct=distinct)\r\n}}}\r\n\r\nPatching `BooleanFieldListFilter` and `EmptyFieldListFilter` this way makes the example above show Yes (2) and Not empty (2).\r\n\r\nThe condition matters for performance: on PostgreSQL with a 110 000-row table, `COUNT(DISTINCT)` made a 32-choice facet aggregate on a plain column go from 22 ms to 178 ms, so it should only apply when the path is multi-valued.\r\n"
+        }
+      }
+    },
+    "django:37597": {
+      "source": "django",
+      "ticket_id": 37597,
+      "watcher_issue_number": 256,
+      "status": "assigned",
+      "notification_comment_created": true,
+      "last_checked": "2026-12-10T21:06:09.448907+00:00",
+      "last_updated": "2026-12-10T21:06:09.448907+00:00",
+      "ticket_data": {
+        "id": 37597,
+        "source_id": "django",
+        "title": "TestCase.captureOnCommitCallbacks() doesn't capture on_commit() callbacks in async tests",
+        "description": "In an async test method on `TestCase`, `captureOnCommitCallbacks()` returns an empty list and never runs the callbacks, even with `execute=True`:\r\n\r\n{{{\r\nfrom asgiref.sync import sync_to_async\r\nfrom django.db import transaction\r\nfrom django.test import TestCase\r\n\r\n\r\nclass Tests(TestCase):\r\n    async def test_on_commit(self):\r\n        callbacks = []\r\n        with self.captureOnCommitCallbacks(execute=True) as captured:\r\n            await sync_to_async(transaction.on_commit)(lambda: callbacks.append(1))\r\n        self.assertEqual(len(captured), 1)  # Fails: 0\r\n        self.assertEqual(callbacks, [1])    # Fails: []\r\n}}}\r\n\r\nThis will matter more with async transactions (#33882). async with `transaction.atomic()` and `transaction.aon_commit()` have the same problem, so there's currently no way to test on-commit behavior in async `TestCase` tests.",
+        "status": "assigned",
+        "resolution": "",
+        "created_at": "Dec 10, 2026, 9:48:07 AM",
+        "updated_at": "Dec 10, 2026, 9:48:20 AM",
+        "reporter": "Mykhailo Havelia",
+        "owner": "Mykhailo Havelia",
+        "component": "Testing framework",
+        "priority": "Normal",
+        "severity": "Normal",
+        "triage_stage": "Unreviewed",
+        "labels": [
+          "Unreviewed"
+        ],
+        "url": "https://code.djangoproject.com/ticket/37597",
+        "pr_url": null,
+        "pr_status": null,
+        "raw_data": {
+          "id": "37597",
+          "Summary": "TestCase.captureOnCommitCallbacks() doesn't capture on_commit() callbacks in async tests",
+          "Type": "Bug",
+          "Status": "assigned",
+          "Component": "Testing framework",
+          "Severity": "Normal",
+          "Resolution": "",
+          "Created": "Dec 10, 2026, 9:48:07 AM",
+          "Modified": "Dec 10, 2026, 9:48:20 AM",
+          "Reporter": "Mykhailo Havelia",
+          "Owner": "Mykhailo Havelia",
+          "Triage Stage": "Unreviewed",
+          "Has patch": "0",
+          "Needs tests": "0",
+          "Needs documentation": "0",
+          "UI/UX": "0",
+          "Description": "In an async test method on `TestCase`, `captureOnCommitCallbacks()` returns an empty list and never runs the callbacks, even with `execute=True`:\r\n\r\n{{{\r\nfrom asgiref.sync import sync_to_async\r\nfrom django.db import transaction\r\nfrom django.test import TestCase\r\n\r\n\r\nclass Tests(TestCase):\r\n    async def test_on_commit(self):\r\n        callbacks = []\r\n        with self.captureOnCommitCallbacks(execute=True) as captured:\r\n            await sync_to_async(transaction.on_commit)(lambda: callbacks.append(1))\r\n        self.assertEqual(len(captured), 1)  # Fails: 0\r\n        self.assertEqual(callbacks, [1])    # Fails: []\r\n}}}\r\n\r\nThis will matter more with async transactions (#33882). async with `transaction.atomic()` and `transaction.aon_commit()` have the same problem, so there's currently no way to test on-commit behavior in async `TestCase` tests."
         }
       }
     }
