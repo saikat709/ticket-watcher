@@ -1,7 +1,7 @@
 {
   "sources": {
     "django": {
-      "last_seen_id": 37592
+      "last_seen_id": 37595
     }
   },
   "tracked": {
@@ -5876,6 +5876,157 @@
           "Needs documentation": "0",
           "UI/UX": "0",
           "Description": "`QuerySet.in_bulk()` does not account for SQL parameters contributed by the existing queryset when calculating its batch size. This can cause queries to exceed the database's parameter limit.\r\n\r\n== Steps to reproduce ==\r\n\r\nUsing SQLite, a queryset containing an existing filter can exceed the parameter limit when the number of supplied IDs reaches that limit.\r\n\r\n{{{\r\nimport sqlite3\r\nfrom django.db import connection\r\n\r\n# Record is a model with a category CharField.\r\nids = list(Record.objects.values_list(\"pk\", flat=True)[:16])\r\n\r\nraw_connection = connection.connection\r\nold_limit = raw_connection.setlimit(\r\n    sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, 16\r\n)\r\n\r\ntry:\r\n    Record.objects.filter(category=\"valid\").in_bulk(ids)\r\nfinally:\r\n    raw_connection.setlimit(\r\n        sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, old_limit\r\n    )\r\n}}}\r\n\r\nThis example assumes at least 16 existing records.\r\n\r\n== Actual behaviour ==\r\n\r\nThe generated SQL contains 17 parameters, exceeding the configured limit of 16 and raising:\r\n\r\n{{{\r\ndjango.db.utils.OperationalError: too many SQL variables\r\n}}}\r\n\r\n== Expected behaviour ==\r\n\r\n`in_bulk()` should account for existing query parameters when determining its batch size.\r\n\r\n== Investigation ==\r\n\r\nTested against Django main (commit `772fe0ac78`) using SQLite 3.54.1.\r\n\r\nI reproduced the issue with existing filters, multiple filters, alternative unique fields and parameterized annotations.\r\n\r\nAn experimental parameter-aware batching implementation resolved all 11 failing scenarios across 20 verification cases. The extended ORM test suite also completed without unexpected failures.\r\n\r\nThe experimental implementation currently introduces additional SQL compilation overhead, which requires further refinement before submitting a patch.\r\n\r\nAI disclosure: I used Claude to help understand the existing implementation, write regression tests. But I have reviewed the changes on my own, understood the actual implementation and verified the results through local testing."
+        }
+      }
+    },
+    "django:37593": {
+      "source": "django",
+      "ticket_id": 37593,
+      "watcher_issue_number": 252,
+      "status": "assigned",
+      "notification_comment_created": true,
+      "last_checked": "2026-12-10T05:07:14.765517+00:00",
+      "last_updated": "2026-12-10T05:07:14.765517+00:00",
+      "ticket_data": {
+        "id": 37593,
+        "source_id": "django",
+        "title": "Move validation of order_by() lookups from compilation time to construction time",
+        "description": "Adjusting the test from f10b8bdb493e9dddea3cd3ac52ddf6a32cf35a1b to the following produces a failure for `order_by()` only, suggesting that unlike `filter()` and friends, the `FieldError` from producing a garbage lookup is produced at compilation time, not queryset construction time:\r\n\r\n{{{#!diff\r\ndiff --git a/tests/annotations/tests.py b/tests/annotations/tests.py\r\nindex 24a2495d47..0d02a91052 100644\r\n--- a/tests/annotations/tests.py\r\n+++ b/tests/annotations/tests.py\r\n@@ -491,7 +491,7 @@ class NonAggregateAnnotationTestCase(TestCase):\r\n         ]\r\n         for name, method, arg, msg in tests:\r\n             with self.subTest(name), self.assertRaisesMessage(FieldError, msg):\r\n-                list(method(arg))\r\n+                method(arg)\r\n \r\n     def test_values_wrong_annotation(self):\r\n         expected_message = (\r\n@@ -1730,7 +1730,7 @@ class AliasTests(TestCase):\r\n         ]\r\n         for name, method, arg, msg in tests:\r\n             with self.subTest(name), self.assertRaisesMessage(FieldError, msg):\r\n-                list(method(arg))\r\n+                method(arg)\r\n \r\n     def test_values_wrong_alias(self):\r\n         expected_message = (\r\n}}}\r\n{{{#!py\r\n======================================================================\r\nFAIL: test_alias_after_relation (annotations.tests.AliasTests.test_alias_after_relation) [order_by]\r\n----------------------------------------------------------------------\r\nTraceback (most recent call last):\r\n  File \"/Users/jwalls/django/tests/annotations/tests.py\", line 1732, in test_alias_after_relation\r\n    with self.subTest(name), self.assertRaisesMessage(FieldError, msg):\r\n                             ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^\r\n  File \"/Library/Frameworks/Python.framework/Versions/3.14/lib/python3.14/contextlib.py\", line 148, in __exit__\r\n    next(self.gen)\r\n    ~~~~^^^^^^^^^^\r\nAssertionError: FieldError not raised\r\n\r\n======================================================================\r\nFAIL: test_annotation_after_relation (annotations.tests.NonAggregateAnnotationTestCase.test_annotation_after_relation) [order_by]\r\n----------------------------------------------------------------------\r\nTraceback (most recent call last):\r\n  File \"/Users/jwalls/django/tests/annotations/tests.py\", line 493, in test_annotation_after_relation\r\n    with self.subTest(name), self.assertRaisesMessage(FieldError, msg):\r\n                             ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^\r\n  File \"/Library/Frameworks/Python.framework/Versions/3.14/lib/python3.14/contextlib.py\", line 148, in __exit__\r\n    next(self.gen)\r\n    ~~~~^^^^^^^^^^\r\nAssertionError: FieldError not raised\r\n\r\n----------------------------------------------------------------------\r\nRan 105 tests in 0.101s\r\n\r\nFAILED (failures=2, skipped=3)\r\n}}}\r\n\r\nThere should be a way to get a failure at queryset construction for consistency. The following is a rough sketch, and has NOT been tested for accuracy, but I'm offering it in the hope that it demonstrates feasibility:\r\n{{{#!diff\r\ndiff --git a/django/db/models/sql/query.py b/django/db/models/sql/query.py\r\nindex 32d2632acb..82f670eeab 100644\r\n--- a/django/db/models/sql/query.py\r\n+++ b/django/db/models/sql/query.py\r\n@@ -2339,8 +2339,19 @@ class Query(BaseExpression):\r\n                     continue\r\n                 names_to_join = self.get_names_to_join(item)\r\n                 # names_to_path() validates the lookup. A descriptive\r\n-                # FieldError will be raise if it's not.\r\n-                self.names_to_path(names_to_join, self.model._meta)\r\n+                # FieldError will be raised if it's not, including transforms.\r\n+                path_info, field, _, lookup_parts = self.names_to_path(names_to_join, self.model._meta)\r\n+                if lookup_parts:\r\n+                    if field.is_relation:\r\n+                        targets = path_info[0].target_fields\r\n+                        # XXX: handle ColPairs/ForeignObject\r\n+                        # XXX: join_field or target_fields?\r\n+                        col = self._get_col(targets[0], path_info[0].target_fields[0], lookup_parts[0])\r\n+                        # XXX: Reports Unsupported lookup ... for BigAutoField\r\n+                        # instead of ... for ForeignKey\r\n+                        self.try_transform(col, lookup_parts[0], lookup_parts)\r\n+                    else:\r\n+                        self.try_transform(field, lookup_parts[0], lookup_parts)\r\n             elif not hasattr(item, \"resolve_expression\"):\r\n                 errors.append(item)\r\n             if getattr(item, \"contains_aggregate\", False):\r\ndiff --git a/tests/annotations/tests.py b/tests/annotations/tests.py\r\nindex 24a2495d47..79bfb7d0c9 100644\r\n--- a/tests/annotations/tests.py\r\n+++ b/tests/annotations/tests.py\r\n@@ -485,13 +485,13 @@ class NonAggregateAnnotationTestCase(TestCase):\r\n         tests = [\r\n             (\"filter\", qs.filter, Q(publisher__other_name=\"Apress\"), lookup_msg),\r\n             (\"exclude\", qs.exclude, Q(publisher__other_name=\"Apress\"), lookup_msg),\r\n-            (\"order_by\", qs.order_by, \"publisher__other_name\", field_msg),\r\n+            (\"order_by\", qs.order_by, \"publisher__other_name\", lookup_msg),\r\n             (\"values\", qs.values, \"publisher__other_name\", field_msg),\r\n             (\"F()\", qs.filter, Q(name=F(\"publisher__other_name\")), field_msg),\r\n         ]\r\n         for name, method, arg, msg in tests:\r\n             with self.subTest(name), self.assertRaisesMessage(FieldError, msg):\r\n-                list(method(arg))\r\n+                method(arg)\r\n \r\n     def test_values_wrong_annotation(self):\r\n         expected_message = (\r\n@@ -1724,13 +1724,13 @@ class AliasTests(TestCase):\r\n         tests = [\r\n             (\"filter\", qs.filter, Q(publisher__other_name=\"Apress\"), lookup_msg),\r\n             (\"exclude\", qs.exclude, Q(publisher__other_name=\"Apress\"), lookup_msg),\r\n-            (\"order_by\", qs.order_by, \"publisher__other_name\", field_msg),\r\n+            (\"order_by\", qs.order_by, \"publisher__other_name\", lookup_msg),\r\n             (\"values\", qs.values, \"publisher__other_name\", field_msg),\r\n             (\"F()\", qs.filter, Q(name=F(\"publisher__other_name\")), field_msg),\r\n         ]\r\n         for name, method, arg, msg in tests:\r\n             with self.subTest(name), self.assertRaisesMessage(FieldError, msg):\r\n-                list(method(arg))\r\n+                method(arg)\r\n \r\n     def test_values_wrong_alias(self):\r\n         expected_message = (\r\n}}}",
+        "status": "assigned",
+        "resolution": "",
+        "created_at": "Dec 9, 2026, 9:57:07 AM",
+        "updated_at": "Dec 9, 2026, 9:57:07 AM",
+        "reporter": "Jacob Walls",
+        "owner": "Django Sprints",
+        "component": "Database layer (models, ORM)",
+        "priority": "Low",
+        "severity": "Low",
+        "triage_stage": "Unreviewed",
+        "labels": [
+          "Unreviewed"
+        ],
+        "url": "https://code.djangoproject.com/ticket/37593",
+        "pr_url": null,
+        "pr_status": null,
+        "raw_data": {
+          "id": "37593",
+          "Summary": "Move validation of order_by() lookups from compilation time to construction time",
+          "Type": "Cleanup/optimization",
+          "Status": "assigned",
+          "Component": "Database layer (models, ORM)",
+          "Severity": "Low",
+          "Resolution": "",
+          "Created": "Dec 9, 2026, 9:57:07 AM",
+          "Modified": "Dec 9, 2026, 9:57:07 AM",
+          "Reporter": "Jacob Walls",
+          "Owner": "Django Sprints",
+          "Triage Stage": "Unreviewed",
+          "Has patch": "0",
+          "Needs tests": "0",
+          "Needs documentation": "0",
+          "UI/UX": "0",
+          "Description": "Adjusting the test from f10b8bdb493e9dddea3cd3ac52ddf6a32cf35a1b to the following produces a failure for `order_by()` only, suggesting that unlike `filter()` and friends, the `FieldError` from producing a garbage lookup is produced at compilation time, not queryset construction time:\r\n\r\n{{{#!diff\r\ndiff --git a/tests/annotations/tests.py b/tests/annotations/tests.py\r\nindex 24a2495d47..0d02a91052 100644\r\n--- a/tests/annotations/tests.py\r\n+++ b/tests/annotations/tests.py\r\n@@ -491,7 +491,7 @@ class NonAggregateAnnotationTestCase(TestCase):\r\n         ]\r\n         for name, method, arg, msg in tests:\r\n             with self.subTest(name), self.assertRaisesMessage(FieldError, msg):\r\n-                list(method(arg))\r\n+                method(arg)\r\n \r\n     def test_values_wrong_annotation(self):\r\n         expected_message = (\r\n@@ -1730,7 +1730,7 @@ class AliasTests(TestCase):\r\n         ]\r\n         for name, method, arg, msg in tests:\r\n             with self.subTest(name), self.assertRaisesMessage(FieldError, msg):\r\n-                list(method(arg))\r\n+                method(arg)\r\n \r\n     def test_values_wrong_alias(self):\r\n         expected_message = (\r\n}}}\r\n{{{#!py\r\n======================================================================\r\nFAIL: test_alias_after_relation (annotations.tests.AliasTests.test_alias_after_relation) [order_by]\r\n----------------------------------------------------------------------\r\nTraceback (most recent call last):\r\n  File \"/Users/jwalls/django/tests/annotations/tests.py\", line 1732, in test_alias_after_relation\r\n    with self.subTest(name), self.assertRaisesMessage(FieldError, msg):\r\n                             ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^\r\n  File \"/Library/Frameworks/Python.framework/Versions/3.14/lib/python3.14/contextlib.py\", line 148, in __exit__\r\n    next(self.gen)\r\n    ~~~~^^^^^^^^^^\r\nAssertionError: FieldError not raised\r\n\r\n======================================================================\r\nFAIL: test_annotation_after_relation (annotations.tests.NonAggregateAnnotationTestCase.test_annotation_after_relation) [order_by]\r\n----------------------------------------------------------------------\r\nTraceback (most recent call last):\r\n  File \"/Users/jwalls/django/tests/annotations/tests.py\", line 493, in test_annotation_after_relation\r\n    with self.subTest(name), self.assertRaisesMessage(FieldError, msg):\r\n                             ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^\r\n  File \"/Library/Frameworks/Python.framework/Versions/3.14/lib/python3.14/contextlib.py\", line 148, in __exit__\r\n    next(self.gen)\r\n    ~~~~^^^^^^^^^^\r\nAssertionError: FieldError not raised\r\n\r\n----------------------------------------------------------------------\r\nRan 105 tests in 0.101s\r\n\r\nFAILED (failures=2, skipped=3)\r\n}}}\r\n\r\nThere should be a way to get a failure at queryset construction for consistency. The following is a rough sketch, and has NOT been tested for accuracy, but I'm offering it in the hope that it demonstrates feasibility:\r\n{{{#!diff\r\ndiff --git a/django/db/models/sql/query.py b/django/db/models/sql/query.py\r\nindex 32d2632acb..82f670eeab 100644\r\n--- a/django/db/models/sql/query.py\r\n+++ b/django/db/models/sql/query.py\r\n@@ -2339,8 +2339,19 @@ class Query(BaseExpression):\r\n                     continue\r\n                 names_to_join = self.get_names_to_join(item)\r\n                 # names_to_path() validates the lookup. A descriptive\r\n-                # FieldError will be raise if it's not.\r\n-                self.names_to_path(names_to_join, self.model._meta)\r\n+                # FieldError will be raised if it's not, including transforms.\r\n+                path_info, field, _, lookup_parts = self.names_to_path(names_to_join, self.model._meta)\r\n+                if lookup_parts:\r\n+                    if field.is_relation:\r\n+                        targets = path_info[0].target_fields\r\n+                        # XXX: handle ColPairs/ForeignObject\r\n+                        # XXX: join_field or target_fields?\r\n+                        col = self._get_col(targets[0], path_info[0].target_fields[0], lookup_parts[0])\r\n+                        # XXX: Reports Unsupported lookup ... for BigAutoField\r\n+                        # instead of ... for ForeignKey\r\n+                        self.try_transform(col, lookup_parts[0], lookup_parts)\r\n+                    else:\r\n+                        self.try_transform(field, lookup_parts[0], lookup_parts)\r\n             elif not hasattr(item, \"resolve_expression\"):\r\n                 errors.append(item)\r\n             if getattr(item, \"contains_aggregate\", False):\r\ndiff --git a/tests/annotations/tests.py b/tests/annotations/tests.py\r\nindex 24a2495d47..79bfb7d0c9 100644\r\n--- a/tests/annotations/tests.py\r\n+++ b/tests/annotations/tests.py\r\n@@ -485,13 +485,13 @@ class NonAggregateAnnotationTestCase(TestCase):\r\n         tests = [\r\n             (\"filter\", qs.filter, Q(publisher__other_name=\"Apress\"), lookup_msg),\r\n             (\"exclude\", qs.exclude, Q(publisher__other_name=\"Apress\"), lookup_msg),\r\n-            (\"order_by\", qs.order_by, \"publisher__other_name\", field_msg),\r\n+            (\"order_by\", qs.order_by, \"publisher__other_name\", lookup_msg),\r\n             (\"values\", qs.values, \"publisher__other_name\", field_msg),\r\n             (\"F()\", qs.filter, Q(name=F(\"publisher__other_name\")), field_msg),\r\n         ]\r\n         for name, method, arg, msg in tests:\r\n             with self.subTest(name), self.assertRaisesMessage(FieldError, msg):\r\n-                list(method(arg))\r\n+                method(arg)\r\n \r\n     def test_values_wrong_annotation(self):\r\n         expected_message = (\r\n@@ -1724,13 +1724,13 @@ class AliasTests(TestCase):\r\n         tests = [\r\n             (\"filter\", qs.filter, Q(publisher__other_name=\"Apress\"), lookup_msg),\r\n             (\"exclude\", qs.exclude, Q(publisher__other_name=\"Apress\"), lookup_msg),\r\n-            (\"order_by\", qs.order_by, \"publisher__other_name\", field_msg),\r\n+            (\"order_by\", qs.order_by, \"publisher__other_name\", lookup_msg),\r\n             (\"values\", qs.values, \"publisher__other_name\", field_msg),\r\n             (\"F()\", qs.filter, Q(name=F(\"publisher__other_name\")), field_msg),\r\n         ]\r\n         for name, method, arg, msg in tests:\r\n             with self.subTest(name), self.assertRaisesMessage(FieldError, msg):\r\n-                list(method(arg))\r\n+                method(arg)\r\n \r\n     def test_values_wrong_alias(self):\r\n         expected_message = (\r\n}}}"
+        }
+      }
+    },
+    "django:37594": {
+      "source": "django",
+      "ticket_id": 37594,
+      "watcher_issue_number": 253,
+      "status": "assigned",
+      "notification_comment_created": true,
+      "last_checked": "2026-12-10T05:07:17.484788+00:00",
+      "last_updated": "2026-12-10T05:07:17.484788+00:00",
+      "ticket_data": {
+        "id": 37594,
+        "source_id": "django",
+        "title": "filter_horizontal/filter_vertical widgets are unusable on iOS (and other browsers that collapse <select multiple>)",
+        "description": "The admin's filter_horizontal/filter_vertical widgets (FilteredSelectMultiple) render a pair of <select multiple> elements styled as inline listboxes. On iOS/iPadOS, WebKit renders <select multiple> as a compact \"N Items\" summary control instead of an inline, scrollable list, regardless of the size attribute or CSS height/overflow rules applied to it. As a result, on an iPhone (tested in both Safari and Chrome, which both use WebKit on iOS) the \"Available\" and \"Chosen\" boxes for a filter_horizontal/filter_vertical field show \"0 Items\" with no way to see or pick from the available choices \u2014 the widget is effectively non-functional on phones.\r\n\r\nThis is a current, unresolved platform limitation in WebKit, not something fixable purely through CSS sizing (see https://bugs.webkit.org/show_bug.cgi?id=309606, an open request for WebKit to restore listbox rendering for size >= 2).\r\n\r\nSeparately, the existing Choose/Remove arrow buttons and the \"Choose all\"/\"Remove all\" buttons are small (24\u00d724px icon buttons with minimal padding), below common touch-target size recommendations (~44\u00d744px), making them hard to tap accurately on a phone even where the list itself is visible.\r\n\r\nSteps to reproduce:\r\n\r\nIn the admin, add a ManyToManyField to a model and set it as filter_horizontal (or filter_vertical) in the ModelAdmin.\r\nOpen the add/change form for that model on an iPhone or iPad (Safari or Chrome).\r\nObserve that the \"Available\" and \"Chosen\" boxes both show \"0 Items\" with no way to select any options.\r\nExpected behavior:\r\n\r\nThe widget should behave identically on all devices: the full list of available/chosen options should be visible and tappable/clickable, and the Choose/Remove controls should be easy to activate, on both desktop and mobile.\r\n\r\nProposed fix:\r\n\r\nKeep the native <select multiple> elements as the source of truth for selection state and form submission (so the existing SelectBox.js/SelectFilter2.js logic is unaffected), but render a parallel, always-visible custom listbox (<ul class=\"selector-list\">/<li role=\"option\">) that is what users actually see and interact with, on every device \u2014 not gated behind a touch/pointer media query, since the widget should look and behave the same everywhere. The native select is visually hidden and removed from the tab order. Also enlarge the Choose/Remove/Choose all/Remove all tap targets. A fix will be provided as a PR.",
+        "status": "assigned",
+        "resolution": "",
+        "created_at": "Dec 9, 2026, 5:38:09 PM",
+        "updated_at": "Dec 9, 2026, 5:39:42 PM",
+        "reporter": "Aidas Bendoraitis",
+        "owner": "Aidas Bendoraitis",
+        "component": "contrib.admin",
+        "priority": "Normal",
+        "severity": "Normal",
+        "triage_stage": "Unreviewed",
+        "labels": [
+          "Unreviewed",
+          "ui/ux"
+        ],
+        "url": "https://code.djangoproject.com/ticket/37594",
+        "pr_url": null,
+        "pr_status": null,
+        "raw_data": {
+          "id": "37594",
+          "Summary": "filter_horizontal/filter_vertical widgets are unusable on iOS (and other browsers that collapse <select multiple>)",
+          "Type": "Bug",
+          "Status": "assigned",
+          "Component": "contrib.admin",
+          "Severity": "Normal",
+          "Resolution": "",
+          "Created": "Dec 9, 2026, 5:38:09 PM",
+          "Modified": "Dec 9, 2026, 5:39:42 PM",
+          "Reporter": "Aidas Bendoraitis",
+          "Owner": "Aidas Bendoraitis",
+          "Triage Stage": "Unreviewed",
+          "Has patch": "0",
+          "Needs tests": "0",
+          "Needs documentation": "0",
+          "UI/UX": "1",
+          "Description": "The admin's filter_horizontal/filter_vertical widgets (FilteredSelectMultiple) render a pair of <select multiple> elements styled as inline listboxes. On iOS/iPadOS, WebKit renders <select multiple> as a compact \"N Items\" summary control instead of an inline, scrollable list, regardless of the size attribute or CSS height/overflow rules applied to it. As a result, on an iPhone (tested in both Safari and Chrome, which both use WebKit on iOS) the \"Available\" and \"Chosen\" boxes for a filter_horizontal/filter_vertical field show \"0 Items\" with no way to see or pick from the available choices \u2014 the widget is effectively non-functional on phones.\r\n\r\nThis is a current, unresolved platform limitation in WebKit, not something fixable purely through CSS sizing (see https://bugs.webkit.org/show_bug.cgi?id=309606, an open request for WebKit to restore listbox rendering for size >= 2).\r\n\r\nSeparately, the existing Choose/Remove arrow buttons and the \"Choose all\"/\"Remove all\" buttons are small (24\u00d724px icon buttons with minimal padding), below common touch-target size recommendations (~44\u00d744px), making them hard to tap accurately on a phone even where the list itself is visible.\r\n\r\nSteps to reproduce:\r\n\r\nIn the admin, add a ManyToManyField to a model and set it as filter_horizontal (or filter_vertical) in the ModelAdmin.\r\nOpen the add/change form for that model on an iPhone or iPad (Safari or Chrome).\r\nObserve that the \"Available\" and \"Chosen\" boxes both show \"0 Items\" with no way to select any options.\r\nExpected behavior:\r\n\r\nThe widget should behave identically on all devices: the full list of available/chosen options should be visible and tappable/clickable, and the Choose/Remove controls should be easy to activate, on both desktop and mobile.\r\n\r\nProposed fix:\r\n\r\nKeep the native <select multiple> elements as the source of truth for selection state and form submission (so the existing SelectBox.js/SelectFilter2.js logic is unaffected), but render a parallel, always-visible custom listbox (<ul class=\"selector-list\">/<li role=\"option\">) that is what users actually see and interact with, on every device \u2014 not gated behind a touch/pointer media query, since the widget should look and behave the same everywhere. The native select is visually hidden and removed from the tab order. Also enlarge the Choose/Remove/Choose all/Remove all tap targets. A fix will be provided as a PR."
+        }
+      }
+    },
+    "django:37595": {
+      "source": "django",
+      "ticket_id": 37595,
+      "watcher_issue_number": 254,
+      "status": "new",
+      "notification_comment_created": true,
+      "last_checked": "2026-12-10T05:07:19.284146+00:00",
+      "last_updated": "2026-12-10T05:07:19.284146+00:00",
+      "ticket_data": {
+        "id": 37595,
+        "source_id": "django",
+        "title": "CSP directives set to an empty list, tuple, or set are omitted without notice",
+        "description": "When a directive in `SECURE_CSP` or `SECURE_CSP_REPORT_ONLY` is an empty list, tuple, or set, `django.utils.csp.build_policy()` omits it from the header:\r\n\r\n{{{#!python\r\n>>> from django.utils.csp import CSP, build_policy\r\n>>> build_policy({\"default-src\": [CSP.SELF], \"frame-ancestors\": []})\r\n\"default-src 'self'\"\r\n}}}\r\n\r\nThis can easily happen when the value is computed:\r\n\r\n{{{#!python\r\nSECURE_CSP = {\r\n    \"default-src\": [CSP.SELF],\r\n    \"frame-ancestors\": os.environ.get(\"ALLOWED_EMBEDDERS\", \"\").split(),\r\n}\r\n}}}\r\n\r\nWith no embedders configured, the developer may expect the CSP directive to be enforced, but instead it is dropped. Since `frame-ancestors`, `form-action` and `base-uri` do not fall back to `default-src`, the policy no longer restricts framing. Framing is then unrestricted if `XFrameOptionsMiddleware` is disabled or exempted, while `form-action` and `base-uri` have no separate middleware safeguard. This behavior is not reported in the browser's developer tools and not described in the documentation.\r\n\r\nChanging the directive value to `'none'` is not an option because it would be wrong for directives such as `report-uri` or `sandbox`.\r\n\r\nProposal:\r\n\r\n * Document how empty lists, tuples, and sets, as well as `None`, `False`, and `True`, are handled for CSP directives in `docs/ref/settings.txt`.\r\n * Add a system check under `Tags.security`, in the style of `security.W027`, that warns for each directive in `SECURE_CSP` or `SECURE_CSP_REPORT_ONLY` whose value is an empty list, tuple or set while `ContentSecurityPolicyMiddleware` is enabled. The check would also warn for a directive that is empty on purpose, such as `\"report-uri\": []`, until it is set to `None`.\r\n\r\nRelated tickets: #37395, #37567, #37084.\r\n\r\nI would like to submit a patch if this ticket is accepted.\r\n\r\nAI disclosure: I used Claude Fable 5.2 (in Claude Code) to inspect the issue and Gemini 4 Neon (in Antigravity) to review it. I have personally checked the code and verified the behavior.",
+        "status": "new",
+        "resolution": "",
+        "created_at": "Dec 9, 2026, 7:50:10 PM",
+        "updated_at": "Dec 9, 2026, 7:50:10 PM",
+        "reporter": "Dani Metilli",
+        "owner": "",
+        "component": "CSP",
+        "priority": "Normal",
+        "severity": "Normal",
+        "triage_stage": "Unreviewed",
+        "labels": [
+          "Unreviewed"
+        ],
+        "url": "https://code.djangoproject.com/ticket/37595",
+        "pr_url": null,
+        "pr_status": null,
+        "raw_data": {
+          "id": "37595",
+          "Summary": "CSP directives set to an empty list, tuple, or set are omitted without notice",
+          "Type": "Cleanup/optimization",
+          "Status": "new",
+          "Component": "CSP",
+          "Severity": "Normal",
+          "Resolution": "",
+          "Created": "Dec 9, 2026, 7:50:10 PM",
+          "Modified": "Dec 9, 2026, 7:50:10 PM",
+          "Reporter": "Dani Metilli",
+          "Owner": "",
+          "Triage Stage": "Unreviewed",
+          "Has patch": "0",
+          "Needs tests": "0",
+          "Needs documentation": "0",
+          "UI/UX": "0",
+          "Description": "When a directive in `SECURE_CSP` or `SECURE_CSP_REPORT_ONLY` is an empty list, tuple, or set, `django.utils.csp.build_policy()` omits it from the header:\r\n\r\n{{{#!python\r\n>>> from django.utils.csp import CSP, build_policy\r\n>>> build_policy({\"default-src\": [CSP.SELF], \"frame-ancestors\": []})\r\n\"default-src 'self'\"\r\n}}}\r\n\r\nThis can easily happen when the value is computed:\r\n\r\n{{{#!python\r\nSECURE_CSP = {\r\n    \"default-src\": [CSP.SELF],\r\n    \"frame-ancestors\": os.environ.get(\"ALLOWED_EMBEDDERS\", \"\").split(),\r\n}\r\n}}}\r\n\r\nWith no embedders configured, the developer may expect the CSP directive to be enforced, but instead it is dropped. Since `frame-ancestors`, `form-action` and `base-uri` do not fall back to `default-src`, the policy no longer restricts framing. Framing is then unrestricted if `XFrameOptionsMiddleware` is disabled or exempted, while `form-action` and `base-uri` have no separate middleware safeguard. This behavior is not reported in the browser's developer tools and not described in the documentation.\r\n\r\nChanging the directive value to `'none'` is not an option because it would be wrong for directives such as `report-uri` or `sandbox`.\r\n\r\nProposal:\r\n\r\n * Document how empty lists, tuples, and sets, as well as `None`, `False`, and `True`, are handled for CSP directives in `docs/ref/settings.txt`.\r\n * Add a system check under `Tags.security`, in the style of `security.W027`, that warns for each directive in `SECURE_CSP` or `SECURE_CSP_REPORT_ONLY` whose value is an empty list, tuple or set while `ContentSecurityPolicyMiddleware` is enabled. The check would also warn for a directive that is empty on purpose, such as `\"report-uri\": []`, until it is set to `None`.\r\n\r\nRelated tickets: #37395, #37567, #37084.\r\n\r\nI would like to submit a patch if this ticket is accepted.\r\n\r\nAI disclosure: I used Claude Fable 5.2 (in Claude Code) to inspect the issue and Gemini 4 Neon (in Antigravity) to review it. I have personally checked the code and verified the behavior."
         }
       }
     }
