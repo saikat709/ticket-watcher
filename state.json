@@ -1,7 +1,7 @@
 {
   "sources": {
     "django": {
-      "last_seen_id": 37597
+      "last_seen_id": 37599
     }
   },
   "tracked": {
@@ -6127,6 +6127,107 @@
           "Needs documentation": "0",
           "UI/UX": "0",
           "Description": "In an async test method on `TestCase`, `captureOnCommitCallbacks()` returns an empty list and never runs the callbacks, even with `execute=True`:\r\n\r\n{{{\r\nfrom asgiref.sync import sync_to_async\r\nfrom django.db import transaction\r\nfrom django.test import TestCase\r\n\r\n\r\nclass Tests(TestCase):\r\n    async def test_on_commit(self):\r\n        callbacks = []\r\n        with self.captureOnCommitCallbacks(execute=True) as captured:\r\n            await sync_to_async(transaction.on_commit)(lambda: callbacks.append(1))\r\n        self.assertEqual(len(captured), 1)  # Fails: 0\r\n        self.assertEqual(callbacks, [1])    # Fails: []\r\n}}}\r\n\r\nThis will matter more with async transactions (#33882). async with `transaction.atomic()` and `transaction.aon_commit()` have the same problem, so there's currently no way to test on-commit behavior in async `TestCase` tests."
+        }
+      }
+    },
+    "django:37598": {
+      "source": "django",
+      "ticket_id": 37598,
+      "watcher_issue_number": 257,
+      "status": "assigned",
+      "notification_comment_created": true,
+      "last_checked": "2026-12-12T03:56:28.981841+00:00",
+      "last_updated": "2026-12-12T03:56:28.981841+00:00",
+      "ticket_data": {
+        "id": 37598,
+        "source_id": "django",
+        "title": "Admin inline fields keep old aria-describedby references after adding or removing rows",
+        "description": "tested on django main at `f608b240`. when the admin adds or renumbers stacked inlines, it updates the help text ids but the fields' `aria-describedby` can still point to old ids\r\n\r\nreproduced in chromium and firefox using `Holder4Admin` and `Inner4StackedInline` in `tests/admin_inlines`. just a plain `IntegerField` with `help_text`, and three unsaved rows to start with.\r\n\r\n== steps to reproduce ==\r\n\r\n 1. open the `Holder4` add form and inspect a `Dummy` field. its `aria-describedby` matches the help text id in the same row.\r\n 2. remove the first unsaved `Inner4 stacked` row.\r\n 3. inspect the last remaining `Dummy` field.\r\n\r\n== actual behavior ==\r\n\r\nthe last fields help text id is `id_inner4stacked_set-1-dummy_helptext`, but `aria-describedby` still points to `id_inner4stacked_set-2-dummy_helptext`. that id no longer exists, so chromium's accessibility panel shows no description for the field. the first surviving field points to the other row's help text.\r\n\r\nalso happens when adding a row. on a fresh page, click **Add another Inner4 stacked**. the new row's help text id is `id_inner4stacked_set-3-dummy_helptext`, but the field still points to `id_inner4stacked_set-__prefix__-dummy_helptext` in the hidden template. both have the same text in this fixture, so the description happens to read correctly.\r\n\r\n== expected behavior ==\r\n\r\nafter adding or removing a row, each field's `aria-describedby` should point to the help text in its own row.\r\n\r\nthe existing `test_add_stackeds` and `test_delete_stackeds` browser tests already exercise this page. comparing `aria-describedby` with the help text id in the affected row shows the failure.\r\n\r\ni have a local fix and regression tests for adding and removing rows. i\u2019d be happy to open a pr once the ticket is accepted.\r\n\r\nI used OpenAI codex to help check related tickets and prs as well as test the bug.\r\nRelated tickets #35911 and #36337 cover specific widgets after row deletion. this happens with a plain integer input.",
+        "status": "assigned",
+        "resolution": "",
+        "created_at": "Dec 11, 2026, 8:42:27 AM",
+        "updated_at": "Dec 11, 2026, 8:42:27 AM",
+        "reporter": "Pranjul Gupta",
+        "owner": "Pranjul Gupta",
+        "component": "contrib.admin",
+        "priority": "Normal",
+        "severity": "Normal",
+        "triage_stage": "Unreviewed",
+        "labels": [
+          "Unreviewed",
+          "ui/ux"
+        ],
+        "url": "https://code.djangoproject.com/ticket/37598",
+        "pr_url": null,
+        "pr_status": null,
+        "raw_data": {
+          "id": "37598",
+          "Summary": "Admin inline fields keep old aria-describedby references after adding or removing rows",
+          "Type": "Bug",
+          "Status": "assigned",
+          "Component": "contrib.admin",
+          "Severity": "Normal",
+          "Resolution": "",
+          "Created": "Dec 11, 2026, 8:42:27 AM",
+          "Modified": "Dec 11, 2026, 8:42:27 AM",
+          "Reporter": "Pranjul Gupta",
+          "Owner": "Pranjul Gupta",
+          "Triage Stage": "Unreviewed",
+          "Has patch": "0",
+          "Needs tests": "0",
+          "Needs documentation": "0",
+          "UI/UX": "1",
+          "Description": "tested on django main at `f608b240`. when the admin adds or renumbers stacked inlines, it updates the help text ids but the fields' `aria-describedby` can still point to old ids\r\n\r\nreproduced in chromium and firefox using `Holder4Admin` and `Inner4StackedInline` in `tests/admin_inlines`. just a plain `IntegerField` with `help_text`, and three unsaved rows to start with.\r\n\r\n== steps to reproduce ==\r\n\r\n 1. open the `Holder4` add form and inspect a `Dummy` field. its `aria-describedby` matches the help text id in the same row.\r\n 2. remove the first unsaved `Inner4 stacked` row.\r\n 3. inspect the last remaining `Dummy` field.\r\n\r\n== actual behavior ==\r\n\r\nthe last fields help text id is `id_inner4stacked_set-1-dummy_helptext`, but `aria-describedby` still points to `id_inner4stacked_set-2-dummy_helptext`. that id no longer exists, so chromium's accessibility panel shows no description for the field. the first surviving field points to the other row's help text.\r\n\r\nalso happens when adding a row. on a fresh page, click **Add another Inner4 stacked**. the new row's help text id is `id_inner4stacked_set-3-dummy_helptext`, but the field still points to `id_inner4stacked_set-__prefix__-dummy_helptext` in the hidden template. both have the same text in this fixture, so the description happens to read correctly.\r\n\r\n== expected behavior ==\r\n\r\nafter adding or removing a row, each field's `aria-describedby` should point to the help text in its own row.\r\n\r\nthe existing `test_add_stackeds` and `test_delete_stackeds` browser tests already exercise this page. comparing `aria-describedby` with the help text id in the affected row shows the failure.\r\n\r\ni have a local fix and regression tests for adding and removing rows. i\u2019d be happy to open a pr once the ticket is accepted.\r\n\r\nI used OpenAI codex to help check related tickets and prs as well as test the bug.\r\nRelated tickets #35911 and #36337 cover specific widgets after row deletion. this happens with a plain integer input."
+        }
+      }
+    },
+    "django:37599": {
+      "source": "django",
+      "ticket_id": 37599,
+      "watcher_issue_number": 258,
+      "status": "new",
+      "notification_comment_created": true,
+      "last_checked": "2026-12-12T03:56:30.487755+00:00",
+      "last_updated": "2026-12-12T03:56:30.487755+00:00",
+      "ticket_data": {
+        "id": 37599,
+        "source_id": "django",
+        "title": "Enforce bullet style as * instead of - in markdown documentation",
+        "description": "Django should prefer `*` to `-` for bulleted lists in Markdown files. (Same issue as #37565, but for `**/*.md` Markdown rather than `docs/**/*.txt` reST. See rationale in [https://code.djangoproject.com/ticket/37565#comment:4 comment:4] in that issue.)\r\n\r\nExamples:\r\n* tests/gis_tests/data/geoip2/README.md\r\n* django/contrib/admin/static/admin/img/README.md\r\n\r\nDepends on Biome 2.7\u2014see [https://github.com/biomejs/biome/pull/12857 biomejs/biome#12857].\r\n",
+        "status": "new",
+        "resolution": "",
+        "created_at": "Dec 11, 2026, 1:54:50 PM",
+        "updated_at": "Dec 11, 2026, 1:54:50 PM",
+        "reporter": "Mike Edmunds",
+        "owner": "",
+        "component": "Documentation",
+        "priority": "Low",
+        "severity": "Low",
+        "triage_stage": "Unreviewed",
+        "labels": [
+          "Unreviewed"
+        ],
+        "url": "https://code.djangoproject.com/ticket/37599",
+        "pr_url": "https://github.com/biomejs/biome/pull/12857",
+        "pr_status": "merged",
+        "raw_data": {
+          "id": "37599",
+          "Summary": "Enforce bullet style as * instead of - in markdown documentation",
+          "Type": "Cleanup/optimization",
+          "Status": "new",
+          "Component": "Documentation",
+          "Severity": "Low",
+          "Resolution": "",
+          "Created": "Dec 11, 2026, 1:54:50 PM",
+          "Modified": "Dec 11, 2026, 1:54:50 PM",
+          "Reporter": "Mike Edmunds",
+          "Owner": "",
+          "Triage Stage": "Unreviewed",
+          "Has patch": "0",
+          "Needs tests": "0",
+          "Needs documentation": "0",
+          "UI/UX": "0",
+          "Description": "Django should prefer `*` to `-` for bulleted lists in Markdown files. (Same issue as #37565, but for `**/*.md` Markdown rather than `docs/**/*.txt` reST. See rationale in [https://code.djangoproject.com/ticket/37565#comment:4 comment:4] in that issue.)\r\n\r\nExamples:\r\n* tests/gis_tests/data/geoip2/README.md\r\n* django/contrib/admin/static/admin/img/README.md\r\n\r\nDepends on Biome 2.7\u2014see [https://github.com/biomejs/biome/pull/12857 biomejs/biome#12857].\r\n"
         }
       }
     }
